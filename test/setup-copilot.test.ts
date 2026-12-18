@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { copilotEfforts, promptBudget, setupCopilot } from "../src/setup-copilot.ts";
+import { checkCopilot, copilotEfforts, promptBudget, setupCopilot } from "../src/setup-copilot.ts";
 
 function makeDb() {
   const file = path.join(mkdtempSync(path.join(tmpdir(), "conduit-")), "data.db");
@@ -75,4 +75,29 @@ test("efforts are written by default and skipped when disabled", () => {
   assert.equal(read(), null);
   setupCopilot({ ...base, efforts: true });
   assert.equal(read(), '["low","high"]');
+});
+
+test("checkCopilot reports missing, matching and drifted setups", () => {
+  const dbPath = makeDb();
+  const base = { dbPath, baseUrl: "http://127.0.0.1:4100/v1", models: [model] };
+  assert.equal(checkCopilot(base).state, "missing");
+
+  setupCopilot({ ...base, efforts: true, write: true });
+  assert.deepEqual(checkCopilot(base), { state: "ok", problems: [] });
+
+  const moved = checkCopilot({ ...base, baseUrl: "http://127.0.0.1:4101/v1" });
+  assert.equal(moved.state, "outdated");
+  assert.match(moved.problems.join(), /4100.*instead of.*4101/);
+
+  const grown = checkCopilot({
+    ...base,
+    models: [
+      { ...model, maxOutputTokens: 32_000 },
+      { ...model, id: "n" },
+    ],
+  });
+  assert.match(grown.problems.join("\n"), /m: max output is 64000, expected 32000/);
+  assert.match(grown.problems.join("\n"), /Not registered yet: n/);
+
+  assert.match(checkCopilot({ ...base, models: [] }).problems.join(), /No longer served.*m/);
 });

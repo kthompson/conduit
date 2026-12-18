@@ -12,7 +12,7 @@ import { log, setLogLevel } from "./log.ts";
 import { doctor } from "./doctor.ts";
 import { activeProviders } from "./providers/active.ts";
 import { serve } from "./serve.ts";
-import { defaultCopilotDb, setupCopilot, type CopilotModel } from "./setup-copilot.ts";
+import { copilotModels, defaultCopilotDb, setupCopilot } from "./setup-copilot.ts";
 
 const HELP = `conduit — an OpenAI-compatible endpoint for agent subscriptions
 
@@ -110,31 +110,15 @@ async function setup(
   const host = config.server.host === "0.0.0.0" ? "127.0.0.1" : config.server.host;
   const baseUrl = `http://${host}:${config.server.port}/v1`;
   const { providers, router } = activeProviders(config);
-  const listAll = async (): Promise<CopilotModel[]> =>
-    (await router.listModels()).map((m) => ({
-      id: m.id,
-      displayName: m.displayName,
-      contextWindow: m.contextWindow,
-      maxOutputTokens: m.maxOutputTokens,
-      efforts: m.supportedEfforts,
-    }));
-  let modelList = await listAll();
-  if (!values["no-probe"]) {
+  const probe = !values["no-probe"];
+  if (probe) {
     process.stdout.write("Probing each model for its real limits (one tiny turn each)...\n");
-    for (const p of providers) {
-      for (const m of (await p.listModels()).filter((x) => p.owns(x.id))) {
-        const ok = await p.probe(m.id).catch(() => false);
-        process.stdout.write(`  ${ok ? "ok  " : "FAIL"} ${p.name}: ${m.id}\n`);
-      }
-    }
-    router.refresh();
-    const learned = new Map((await listAll()).map((m) => [m.id, m]));
-    modelList = modelList.map((m) => ({
-      ...m,
-      contextWindow: learned.get(m.id)?.contextWindow ?? m.contextWindow,
-      maxOutputTokens: learned.get(m.id)?.maxOutputTokens ?? m.maxOutputTokens,
-    }));
   }
+  const modelList = await copilotModels(router, {
+    probe,
+    onProbe: (name, model, ok) =>
+      process.stdout.write(`  ${ok ? "ok  " : "FAIL"} ${name}: ${model}\n`),
+  });
   await Promise.all(providers.map((p) => p.close()));
   const lines = setupCopilot({
     dbPath: values.db ?? defaultCopilotDb,

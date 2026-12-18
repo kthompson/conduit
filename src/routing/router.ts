@@ -157,6 +157,11 @@ export class ModelRouter {
     }
   }
 
+  /** Every provider behind this router. */
+  providerList(): Array<[ProviderName, Provider]> {
+    return Object.entries(this.providers) as Array<[ProviderName, Provider]>;
+  }
+
   /** Drops what was learned about providers' models, so the next request asks again. */
   refresh(): void {
     this.listings = undefined;

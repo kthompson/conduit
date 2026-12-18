@@ -58,6 +58,8 @@ export interface Provider {
    * tool results it is waiting for). Lets the router send it back to the provider it started on.
    */
   continues?(input: TurnInput): boolean;
+  /** Runs one tiny turn so the provider learns `model`'s real limits, which then show up in listModels(). */
+  probe?(model: string): Promise<boolean>;
   /** Runs one turn. The stream always ends with a `done` or `error` event. */
   turn(input: TurnInput): AsyncIterable<TurnEvent>;
   close(): Promise<void>;
