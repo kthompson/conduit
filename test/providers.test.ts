@@ -263,6 +263,21 @@ test("a Codex login is its own provider type with its own CODEX_HOME", () => {
   );
 });
 
+test("a Copilot login is its own provider type with its own COPILOT_HOME", () => {
+  const dir = tmp();
+  const store = storeIn(dir);
+  assert.equal(store.enabled("copilot").length, 0);
+  const work = store.add({ type: "copilot", name: "Work", configDir: path.join(dir, "work") });
+  assert.equal(work.type, "copilot");
+  const registry = new ProviderRegistry(store, defaultConfig());
+  assert.equal(registry.copilotConfig(work).env.COPILOT_HOME, work.configDir);
+  assert.equal(registry.pick(new Set(), "copilot")?.id, "work");
+  // Other types' cooldowns and logins never stand in for Copilot.
+  registry.markFailed("work", "rate_limit", "x", Date.now() + 60_000);
+  assert.equal(registry.pick(new Set(["work"]), "copilot"), undefined);
+  assert.equal(registry.pick(new Set(), "claude")?.id, DEFAULT_PROVIDER_ID);
+});
+
 test("the same directory may back a Claude and a Codex login, but not two of one type", () => {
   const dir = tmp();
   const store = storeIn(dir);
@@ -334,6 +349,11 @@ test("verify names the product that failed to report an account", async () => {
         error: undefined,
       }),
   });
+  store.add({ type: "copilot", name: "Copilot" });
   assert.match((await registry.verify("codex")).message, /Codex did not report an account/);
+  assert.match(
+    (await registry.verify("copilot")).message,
+    /GitHub Copilot did not report an account/,
+  );
   assert.match((await registry.verify(DEFAULT_PROVIDER_ID)).message, /Claude Code did not report/);
 });

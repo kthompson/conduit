@@ -27,11 +27,22 @@ const codexEntry = z.object({
   configDir: z.string().min(1).optional(),
 });
 
-/** Add further provider types (copilot, ...) to this union. */
-export const providerEntrySchema = z.discriminatedUnion("type", [claudeEntry, codexEntry]);
+/** A GitHub Copilot login. `configDir` is its COPILOT_HOME; unset means "whatever Copilot uses by default". */
+const copilotEntry = z.object({
+  ...base,
+  type: z.literal("copilot"),
+  configDir: z.string().min(1).optional(),
+});
+
+/** Add further provider types (grok, ...) to this union. */
+export const providerEntrySchema = z.discriminatedUnion("type", [
+  claudeEntry,
+  codexEntry,
+  copilotEntry,
+]);
 export type ProviderEntry = z.infer<typeof providerEntrySchema>;
 export type ProviderType = ProviderEntry["type"];
-export const providerTypes: ProviderType[] = ["claude", "codex"];
+export const providerTypes: ProviderType[] = ["claude", "codex", "copilot"];
 
 const fileSchema = z.object({
   version: z.literal(1),
@@ -52,7 +63,7 @@ export class ProviderConflictError extends Error {
 export interface NewProvider {
   type: ProviderType;
   name: string;
-  /** Directory holding this login (CLAUDE_CONFIG_DIR or CODEX_HOME). Defaults to <config>/conduit/accounts/<slug>. */
+  /** Directory holding this login (CLAUDE_CONFIG_DIR, CODEX_HOME or COPILOT_HOME). Defaults to <config>/conduit/accounts/<slug>. */
   configDir?: string | undefined;
 }
 
@@ -74,7 +85,7 @@ export function defaultConfigDir(name: string): string {
 /**
  * The providers the user has configured, in priority order, persisted as JSON.
  * Priority applies within a provider type. The implicit "default" Claude login
- * is always present and cannot be removed; Codex logins exist only once added.
+ * is always present and cannot be removed; Codex and Copilot logins exist only once added.
  */
 export class ProviderStore {
   private readonly file: string;

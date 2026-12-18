@@ -17,10 +17,10 @@ import { defaultCopilotDb, setupCopilot, type CopilotModel } from "./setup-copil
 const HELP = `conduit — an OpenAI-compatible endpoint for agent subscriptions
 
 Usage:
-  conduit serve    [options]   Serve /v1/chat/completions backed by Claude Code and Codex
+  conduit serve    [options]   Serve /v1/chat/completions   backed by Claude Code, Codex and Copilot
   conduit capture  [options]   Serve the mock model and record every exchange
   conduit models   [options]   List the models your logins can use
-  conduit doctor   [options]   Check that Claude Code and your Codex logins are installed and logged in
+  conduit doctor   [options]   Check that Claude Code and your Codex and Copilot logins are installed and logged in
   conduit setup copilot [--write] [--no-efforts] [--no-probe] [--db <file>]
                                Register conduit's models in GitHub Copilot Desktop (dry run without --write)
   conduit init                 Write an example config to ${userConfigPath}
@@ -29,7 +29,7 @@ Options:
   -c, --config <file>      Config file (default: ./conduit.toml, then ${userConfigPath})
   -p, --port <n>           Port to listen on
   -H, --host <addr>        Address to bind
-      --provider <name>    Default provider: claude, codex or mock (capture defaults to mock)
+      --provider <name>    Default provider: claude, codex, copilot or mock (capture defaults to mock)
                            Models are routed to the provider that owns them; this only decides
                            where unrecognized model ids go.
       --capture [dir]      Record requests, responses and upstream events as JSON
@@ -109,30 +109,25 @@ async function setup(
 ) {
   const host = config.server.host === "0.0.0.0" ? "127.0.0.1" : config.server.host;
   const baseUrl = `http://${host}:${config.server.port}/v1`;
-  const providers = activeProviders(config);
+  const { providers, router } = activeProviders(config);
   const listAll = async (): Promise<CopilotModel[]> =>
-    (
-      await Promise.all(
-        providers.map(async (p) =>
-          (await p.listModels()).map((m) => ({
-            id: m.id,
-            displayName: m.displayName,
-            contextWindow: m.contextWindow ?? p.settings.contextWindow,
-            maxOutputTokens: m.maxOutputTokens,
-            efforts: m.supportedEfforts,
-          })),
-        ),
-      )
-    ).flat();
+    (await router.listModels()).map((m) => ({
+      id: m.id,
+      displayName: m.displayName,
+      contextWindow: m.contextWindow,
+      maxOutputTokens: m.maxOutputTokens,
+      efforts: m.supportedEfforts,
+    }));
   let modelList = await listAll();
   if (!values["no-probe"]) {
     process.stdout.write("Probing each model for its real limits (one tiny turn each)...\n");
     for (const p of providers) {
       for (const m of (await p.listModels()).filter((x) => p.owns(x.id))) {
         const ok = await p.probe(m.id).catch(() => false);
-        process.stdout.write(`  ${ok ? "ok  " : "FAIL"} ${m.id}\n`);
+        process.stdout.write(`  ${ok ? "ok  " : "FAIL"} ${p.name}: ${m.id}\n`);
       }
     }
+    router.refresh();
     const learned = new Map((await listAll()).map((m) => [m.id, m]));
     modelList = modelList.map((m) => ({
       ...m,
@@ -153,16 +148,15 @@ async function setup(
 }
 
 async function models(config: Config) {
-  const providers = activeProviders(config);
-  for (const p of providers) {
-    for (const m of await p.listModels()) {
-      process.stdout.write(`${m.id.padEnd(28)} ${(m.displayName ?? "").padEnd(24)} ${p.name}\n`);
-    }
+  const { providers, router } = activeProviders(config);
+  for (const m of await router.catalog()) {
+    process.stdout.write(
+      `${m.id.padEnd(28)} ${(m.displayName ?? "").padEnd(24)} ${m.chain.join(" > ")}\n`,
+    );
   }
   await Promise.all(providers.map((p) => p.close()));
   process.exit(0);
 }
-
 function init() {
   const example = new URL("../conduit.example.toml", import.meta.url);
   if (existsSync(userConfigPath)) {

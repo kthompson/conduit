@@ -6,11 +6,14 @@
 - [ ] `post_turn_summary`: Claude Code runs an internal step after each turn that delays a
       follow-up arriving within ~2s; find a way to turn it off
 - [ ] Map subscription rate-limit errors to HTTP 429 (non-streaming) and a clearer stream error
-- [ ] Web UI: usage history over time, per-provider model restrictions, Copilot provider type
+- [ ] Web UI: usage history over time, per-provider model restrictions
 - [ ] Build step for publishing (`node` won't strip types inside node_modules)
-- [ ] More providers (Copilot, Grok) behind the same `Provider` interface. Copilot's models also
-      exist on other providers (Claude and GPT ids), so `Provider.owns(model)` routing needs a
-      tie-break (an explicit prefix such as `copilot/gpt-5`, or a per-model route in config)
+- [ ] More providers (Grok) behind the same `Provider` interface
+- [ ] Copilot: share one runtime per login across conversations (today: one per conversation,
+      like Claude and Codex)
+- [ ] Copilot: its SDK cannot load earlier turns, so a cold start replays history as a transcript
+      in the first prompt rather than as real turns
+- [ ] Copilot: serve its `auto` router, which lists no limits of its own
 - [ ] Codex: share one `app-server` process per login across conversations (today: one per
       conversation, like Claude)
 - [ ] Codex: turn off `exec`/`wait` and the collaboration tools. They stay advertised to the model
@@ -21,6 +24,9 @@
       an `anthropic` provider type, which would carry thinking and tool_use with full fidelity
 
 ## Done
+
+- [x] GitHub Copilot provider (Copilot SDK), with models served by several providers merged
+      and routed down an editable chain (Models page), failing over when one cannot answer
 
 - [x] Codex provider (`codex app-server`), with Claude's session pool, matching, failover and
       usage extracted into a shared core and models routed to the provider that owns them

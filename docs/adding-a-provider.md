@@ -1,8 +1,9 @@
 # Adding a provider
 
 A provider lets conduit serve another agent's models behind `/v1/chat/completions`. Claude
-(`src/providers/claude/`) and Codex (`src/providers/codex/`) are the two worked examples. This
-guide walks through what a new one (Grok, Copilot, ...) has to supply and what it gets for free.
+(`src/providers/claude/`), Codex (`src/providers/codex/`) and GitHub Copilot
+(`src/providers/copilot/`) are the worked examples. This guide walks through what a new one
+(Grok, ...) has to supply and what it gets for free.
 
 ## The shape of it
 
@@ -11,8 +12,8 @@ starts one. Everything about that is shared; an adapter only translates one agen
 
 ```
                        shared (src/providers/)                       adapter (src/providers/<name>/)
- request ─▶ server.ts ─▶ ConversationProvider ─▶ matchSession ─▶ BaseSession.sendUser ─▶ <Name>Session ─▶ agent
-              owns()      pool, failover, usage    reuse or cold start   turn lifecycle      its protocol
+ request ─▶ ModelRouter ─▶ ConversationProvider ─▶ matchSession ─▶ BaseSession.sendUser ─▶ <Name>Session ─▶ agent
+             chain        pool, failover, usage    reuse or cold start   turn lifecycle      its protocol
 ```
 
 | Shared piece                                          | What it does                                                                                                         |
@@ -95,8 +96,10 @@ export class GrokProvider extends ConversationProvider<GrokSession> {
 
 - `owns(model)` decides routing. `server.ts` asks each provider in turn; the first to say yes serves
   the request, and an id nobody claims goes to `default_provider`. Match on the id alone and keep
-  it narrow, so providers do not overlap. Copilot's models also exist elsewhere, so it will need an
-  explicit prefix or per-model route rather than a pattern.
+  it narrow, so providers do not overlap. `owns` is only the fallback for an id nobody lists: the
+  router builds a catalog from each provider's `listModels()`, merges the same model across providers
+  (normalized id, so Copilot's `claude-sonnet-5.5` and Claude Code's `claude-sonnet-5-5` are one model) and
+  routes each request down that model's chain of providers.
 - `listModels()` is cheap when there is nothing to list. Codex returns `[]` without spawning anything
   when no Codex login exists; follow that.
 - `createSession(args)` builds your session. If `args.entry` is set, run under that login:
@@ -139,15 +142,19 @@ Do not add an `enabled` flag. Registering the provider unconditionally is free: 
 type, `listModels()` is empty and no process starts. A user turns a provider on by adding a login in the
 web UI, with no restart.
 
-`server.ts` needs no change: it routes by `owns()` and reads effort, reasoning and context window from
-`provider.settings`.
+Neither `server.ts` nor the router needs a change: the router lists every provider's models (`listModels()`),
+chains the ones several providers serve, and fails over to the next provider when yours answers a turn with
+an error before anything streamed. Effort, reasoning and the context window come from `provider.settings`.
+Implement `continues(input)` (`ConversationProvider` already does) so a conversation live on your provider
+is sent back to it.
 
 ### 6. History seeding (optional, but conversations break across restarts without it)
 
 When a request arrives that no live session matches (a restart, a model switch, edited history), the
 base provider calls `createSession` with `history`: everything before the final user message. Replay it
 into the agent as real turns so the conversation carries on. Claude writes a transcript to its session
-store; Codex injects Responses items with `thread/inject_items`. Keep the rules the two share:
+store; Codex injects Responses items with `thread/inject_items`; Copilot's SDK cannot load earlier turns,
+so it renders them as a transcript that leads the first prompt. Keep the rules they share:
 
 - Pair every tool call with a result. A call the client never answered gets a placeholder
   (`NO_RESULT_TEXT`), and a stray result with no call becomes plain user text.
@@ -157,7 +164,8 @@ store; Codex injects Responses items with `thread/inject_items`. Keep the rules 
 ### 7. Model limits (optional)
 
 If the agent reports a context window or output cap after a turn, feed it back so `/v1/models` is
-accurate. Claude records limits per model (`onLimits`); Codex records the context window. Anything not
+accurate. Claude records limits per model (`onLimits`); Codex records the context window; Copilot lists
+every model's real limits up front. Anything not
 learned falls back to `provider.settings.contextWindow` or a static table (`claude/limits.ts`).
 
 ## Running the agent as a model

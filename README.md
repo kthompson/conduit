@@ -2,20 +2,21 @@
 
 An OpenAI-compatible endpoint backed by your agent subscriptions. Point a harness you like
 (GitHub Copilot, or anything that speaks Chat Completions) at conduit, and Claude answers
-through your Claude Code login and, if you turn it on, GPT models answer through your Codex
-(ChatGPT) login. Each request goes to the provider that owns the model it names.
+through your Claude Code login and, if you turn them on, GPT models answer through your Codex
+(ChatGPT) login and any model your GitHub Copilot plan includes answers through your Copilot
+login. Each request goes to the provider that owns the model it names.
 
 ```
                                    ┌──Agent SDK────▶ Claude Code (your login) ──▶ Claude
-harness ──/v1/chat/completions──▶ conduit
-   ▲                               └──app-server──▶ Codex (your login) ───────▶ GPT
+harness ──/v1/chat/completions──▶ conduit ──app-server──▶ Codex (your login) ───────▶ GPT
+   ▲                               └──Copilot SDK──▶ GitHub Copilot (your login) ──▶ Claude, GPT, ...
    └──────── tool_calls / results ◀───┘
 ```
 
-The agent acts as a **model** here, not an agent. Claude Code's and Codex's built-in tools
-are turned off or contained. The harness's tools are exposed to the model (to Claude through an
-in-process MCP server, to Codex as dynamic tools), and every tool call goes back to the
-harness as an ordinary `tool_calls` response for it to run.
+The agent acts as a **model** here, not an agent. Claude Code's, Codex's and Copilot's built-in
+tools are turned off or contained. The harness's tools are exposed to the model (to Claude
+through an in-process MCP server, to Codex as dynamic tools, to Copilot as custom tools), and
+every tool call goes back to the harness as an ordinary `tool_calls` response for it to run.
 
 ## Features
 
@@ -23,9 +24,10 @@ harness as an ordinary `tool_calls` response for it to run.
   optional usage reporting), `GET /v1/models`, and `GET /health`. The `/v1` prefix is optional.
 - **Subscription-backed.** Requests run through your own Claude Code login; the Anthropic API
   key is stripped from the environment so usage goes to your plan.
-- **Two providers, one endpoint.** Claude (Claude Code) and Codex (`codex app-server`).
-  `/v1/models` lists both and each model id is served by the provider that owns it. Both share
-  the same session handling, failover between logins and usage tracking.
+- **Three providers, one endpoint.** Claude (Claude Code), Codex (`codex app-server`) and GitHub
+  Copilot (the Copilot SDK). `/v1/models` lists all of them. A model several providers serve is
+  listed once and fails over down an editable chain of them. They share the same session
+  handling, failover between logins and usage tracking.
 - **Harness tools, not Claude's.** Claude Code's built-in tools are disabled. The harness's
   tools reach Claude over an in-process MCP server and come back as standard `tool_calls`.
 - **Warm sessions.** One live agent process per conversation, so tool round trips and
@@ -34,11 +36,13 @@ harness as an ordinary `tool_calls` response for it to run.
 - **Resumable history.** After a restart, model switch or edited history, earlier turns are
   replayed into a fresh process as real turns, so the conversation carries on.
 - **Any model, with effort control.** Claude full ids or aliases (`opus`, `sonnet`, `haiku`) and
-  Codex models such as `gpt-5.6-terra`. Set effort per request, with a `:effort` model suffix, or in config.
+  Codex models such as `gpt-5.6-terra`, and whatever Copilot lists. Set effort per
+  request, with a `:effort` model suffix, or in config.
 - **Streamed thinking.** Returned as `reasoning_content`, inline `<think>` tags, or dropped.
 - **Isolated by default.** Your CLAUDE.md, hooks, plugins and MCP servers stay out of the model.
   Codex runs against a throwaway `CODEX_HOME` that holds only your login, so its config, MCP
-  servers and plugins stay out too.
+  servers and plugins stay out too. Copilot runs with only the harness's tools and every
+  permission request refused.
 - **Optional API key.** Set `server.api_key` to require a bearer token on every request.
 - **Capture and mock mode.** Record any client's traffic as JSON, or test a harness against a
   free mock model.
@@ -55,7 +59,9 @@ node src/cli.ts serve         # http://127.0.0.1:4100
 
 Requires Node 24+ (conduit runs its TypeScript directly) and a Claude Code login: run
 `claude` once and sign in. For Codex, install the [Codex CLI](https://github.com/openai/codex),
-run `codex login`, then add a Codex provider in the web UI (below). There is nothing to enable in config.
+run `codex login`, then add a Codex provider in the web UI (below). For GitHub Copilot, sign in
+with `copilot login` (or set `GH_TOKEN`) and add a GitHub Copilot provider the same way. There is
+nothing to enable in config.
 
 ```bash
 curl -N http://127.0.0.1:4100/v1/chat/completions -H 'content-type: application/json' \
@@ -63,6 +69,9 @@ curl -N http://127.0.0.1:4100/v1/chat/completions -H 'content-type: application/
 ```
 
 ## Using it from GitHub Copilot
+
+This is Copilot as a client of conduit. For Copilot as one of conduit's providers, see
+[GitHub Copilot as a provider](#github-copilot-as-a-provider).
 
 Copilot CLI (and the runtime built on its SDK) reads its BYOK provider from the environment:
 
@@ -79,16 +88,16 @@ carry `/v1` or not. For other surfaces, such as Copilot Desktop, run `conduit ca
 
 ## Commands
 
-| Command                 | What it does                                                |
-| ----------------------- | ----------------------------------------------------------- |
-| `conduit serve`         | Serve Chat Completions backed by Claude Code (and Codex)    |
-| `conduit capture`       | Serve the **mock** model and record every exchange to JSON  |
-| `conduit models`        | List the models your logins can use                         |
-| `conduit doctor`        | Check Claude Code and Codex, auth source and models         |
-| `conduit init`          | Write the example config to `~/.config/conduit/config.toml` |
-| `conduit setup copilot` | Register conduit's models in Copilot Desktop (see below)    |
+| Command                 | What it does                                                 |
+| ----------------------- | ------------------------------------------------------------ |
+| `conduit serve`         | Serve Chat Completions backed by Claude Code, Codex, Copilot |
+| `conduit capture`       | Serve the **mock** model and record every exchange to JSON   |
+| `conduit models`        | List the models your logins can use                          |
+| `conduit doctor`        | Check Claude Code, Codex and Copilot, auth source and models |
+| `conduit init`          | Write the example config to `~/.config/conduit/config.toml`  |
+| `conduit setup copilot` | Register conduit's models in Copilot Desktop (see below)     |
 
-Flags: `-c/--config`, `-p/--port`, `-H/--host`, `--provider claude|codex|mock`, `--capture [dir]`, `-v`.
+Flags: `-c/--config`, `-p/--port`, `-H/--host`, `--provider claude|codex|copilot|mock`, `--capture [dir]`, `-v`.
 `--provider` only decides where model ids no provider recognizes go.
 
 ### Capture and test mode
@@ -109,7 +118,7 @@ Captures go to `~/.local/state/conduit/captures/<timestamp>/` by default.
 
 ## Providers and the web UI
 
-A **provider** is one login of one type: a Claude Code login or a Codex login. conduit can
+A **provider** is one login of one type: a Claude Code, Codex or GitHub Copilot login. conduit can
 hold several of each and tries them in the priority order you set: a new conversation goes to
 the first enabled provider of the right type that is not rate limited or logged out. If a
 provider fails that way before answering, conduit marks it (for the length of the limit, when
@@ -117,8 +126,9 @@ the agent says) and retries on the next one of the same type. A conversation sta
 provider it started on. Your existing Claude login is always there as "Default login", and
 Codex logins exist once you add them: pick type Codex, and enter `~/.codex` as the config
 directory to reuse the login you already have. Codex needs no restart and no config; its models
-appear in `/v1/models` as soon as a Codex login is added. A Claude login never stands in for
-Codex or the other way round.
+appear in `/v1/models` as soon as a Codex login is added. Copilot works the same way: pick type
+GitHub Copilot, and enter `~/.copilot` to reuse the login you already have. A login never stands
+in for one of another type.
 
 ```bash
 node src/cli.ts serve         # UI at http://127.0.0.1:4100/ui/
@@ -126,10 +136,11 @@ node src/cli.ts serve         # UI at http://127.0.0.1:4100/ui/
 
 The UI lists each provider with its account, plan usage (5-hour and weekly windows, resets,
 extra usage), and this session's request and token counts. You can reorder, enable or
-disable, verify and remove providers, and add more. Adding one takes a type, a name and a
+disable, verify and remove providers, and add more. The Models page edits which providers serve each
+model and in what order. Adding one takes a type, a name and a
 config directory (default `~/.config/conduit/accounts/<name>`); conduit creates it and shows
-the `CLAUDE_CONFIG_DIR=… claude /login` or `CODEX_HOME=… codex login` command to run, then
-**Verify login** checks it.
+the `CLAUDE_CONFIG_DIR=… claude /login`, `CODEX_HOME=… codex login` or
+`COPILOT_HOME=… copilot login` command to run, then **Verify login** checks it.
 Providers are stored in `~/.local/state/conduit/providers.json`.
 
 With `server.api_key` set, the UI asks for it once and keeps a signed `HttpOnly` cookie.
@@ -139,37 +150,69 @@ header switches to light or system.
 
 ## Models and effort
 
-- `/v1/models` lists what your logins offer, asked live from Claude Code and from Codex's
-  `model/list`. If one provider cannot answer, the others are still listed.
+- `/v1/models` lists what your logins offer, asked live from Claude Code, from Codex's
+  `model/list` and from Copilot's model list. If one provider cannot answer, the others are still listed.
 - A request goes to the provider that owns its model id: `claude-*` ids and the aliases
   `opus`, `sonnet`, `haiku` and `fable` to Claude; `gpt-*`, `o<N>` and `codex*` ids (and any id
   Codex listed) to Codex; `mock` to the mock model. Anything else goes to `default_provider`.
+- A model several providers serve (Claude through Claude Code and through Copilot, GPT through
+  Codex and through Copilot) is listed once and routed down a chain: see
+  [Model routing and failover](#model-routing-and-failover).
 - Any id Claude Code accepts works: full ids (`claude-opus-5-5`) or aliases. Codex models come
-  from its own list (`gpt-5.6-terra`, ...).
+  from its own list (`gpt-5.6-terra`, ...), and Copilot's from its list (`gpt-6-sol`, ...).
 - Effort comes from `reasoning_effort` on the request, a `:effort` suffix on the model
   (`claude-opus-5-5:high`, `gpt-5.6-terra:ultra`, handy when the harness only lets you set a model
-  name), or `providers.<name>.effort`. An effort a Codex model does not support is dropped.
+  name), or `providers.<name>.effort`. An effort a Codex or Copilot model does not support is dropped.
 - Thinking streams as `reasoning_content` by default. Set `reasoning = "think_tags"` or `"none"` to change that.
+
+## Model routing and failover
+
+Providers overlap: Claude Code and Copilot both serve Claude, Codex and Copilot both serve GPT.
+conduit treats each model as one thing served by a chain of providers.
+
+- **One model, many spellings.** Ids are compared case-insensitively with dots read as dashes and
+  a trailing date stamp dropped, so Claude Code's `claude-sonnet-5-5` and Copilot's
+  `claude-sonnet-5.5` are the same model. A request may use any spelling. `/v1/models` lists the
+  model once, under the id its first provider gives it by default. For names that do not match,
+  add an alias on the Models page.
+- **A chain per model.** Until you change it, a model tries its own provider first (Claude Code for
+  `claude-*`, Codex for `gpt-*`, `o<N>` and `codex*`) and then the rest, Copilot last. A model only
+  one provider lists has a chain of one.
+- **Failover.** A request goes to the first provider in the chain. If it answers with an error
+  before anything has streamed (rate limited, logged out, no login, cannot start) the next
+  provider takes over with its own spelling of the model. If every provider fails, the error
+  names each. Logins of one type still fail over among themselves first. Once the response has
+  started there is no going back.
+- **Conversations stay put.** A conversation already running on one provider, including one waiting
+  for tool results, continues there whatever the chain says.
+- **Models page.** `/ui/models` shows every model with its chain: reorder it, drop a provider, add
+  one back, or reset to the default. It also holds the aliases. Both are saved in
+  `~/.local/state/conduit/models.json` and apply to the next request.
+- Ids nobody lists, such as the aliases `opus` or `sonnet`, go to the provider that claims them,
+  else to `default_provider`. A request's effort default and the thinking format come from the
+  first provider in the chain; an effort the provider that ends up serving does not support is dropped.
 
 ## How conversations map onto live sessions
 
-Chat Completions is stateless, but a Claude Code or Codex process is not. conduit keeps one
-live process per conversation and recognizes each new request as a continuation of it. Both
+Chat Completions is stateless, but a Claude Code, Codex or Copilot process is not. conduit keeps
+one live process per conversation and recognizes each new request as a continuation of it. The
 providers share this logic; only how the process is driven differs:
 
 - **Tool round trip.** When the model calls a harness tool, conduit ends the HTTP response
   with `finish_reason: "tool_calls"` while the agent waits for the answer (Claude Code inside
-  the MCP call, Codex inside its `item/tool/call` request). The next request carries the `tool`
-  results. conduit matches them by `tool_call_id` (the agent's own id) and the model continues
-  in the same process, with the prompt cache warm. Codex's calls can arrive a moment apart, so
-  conduit waits `providers.codex.tool_settle_ms` for siblings before ending the response.
+  the MCP call, Codex inside its `item/tool/call` request, Copilot inside its tool handler). The
+  next request carries the `tool` results. conduit matches them by `tool_call_id` (the agent's
+  own id) and the model continues in the same process, with the prompt cache warm. Codex's and
+  Copilot's calls can arrive a moment apart, so conduit waits `providers.codex.tool_settle_ms`
+  or `providers.copilot.tool_settle_ms` for siblings before ending the response.
 - **Follow-up turn.** When a request's history extends a session's, only the new user
   message is sent.
 - **Anything else** (a restart, a model switch, edited history) starts a fresh process.
   The earlier history is resumed as real turns (for Claude: user text, assistant text,
   `tool_use` and `tool_result` blocks through the SDK's session store; for Codex: Responses
-  items through `thread/inject_items`), so the conversation carries on and a restarted server
-  picks up where it left off. Thinking is not replayed.
+  items through `thread/inject_items`; for Copilot, whose SDK cannot load earlier turns: a
+  transcript that leads the first prompt), so the conversation carries on and a restarted
+  server picks up where it left off. Thinking is not replayed.
 
 A session is identified by system prompt, tool set, model and effort. Sessions close
 after `session_idle_seconds`, and a client that disconnects mid-turn closes its session.
@@ -194,6 +237,35 @@ over stdio, a Codex CLI you have installed) and drives one thread per conversati
 - Codex's `item/tool/call` and `dynamicTools` are still marked experimental by Codex. conduit was
   built against Codex CLI 0.160.
 
+## GitHub Copilot as a provider
+
+Copilot is on as soon as you add a GitHub Copilot login in the web UI. Until then it costs
+nothing and starts no process. conduit drives the [Copilot SDK](https://www.npmjs.com/package/@github/copilot-sdk)
+(a Copilot runtime over stdio) with one session per conversation, and serves every model your plan
+lists, next to the same models from Claude Code and Codex:
+
+- The harness's tools are registered as Copilot _custom tools_, overriding any built-in of the
+  same name. Copilot awaits each handler while the HTTP client runs the tool, and conduit hands
+  the result back.
+- Copilot acts as a model. The runtime starts in the SDK's `empty` mode, the system prompt is
+  replaced by the client's, only the client's tools are available (none of Copilot's shell, file
+  or agent tools), custom instructions and config discovery are off, and every permission request
+  is refused. `COPILOT_PROVIDER_*`, `COPILOT_MODEL` and `COPILOT_OFFLINE` are removed from its
+  environment, so the BYOK setup from [Using it from GitHub Copilot](#using-it-from-github-copilot)
+  cannot send it back to conduit.
+- A login is a `COPILOT_HOME` (default `~/.copilot`). The runtime also honours `GH_TOKEN` from
+  the environment, which is how conduit was tested.
+- Plan usage comes from the account quota; only buckets with a limit (premium requests) get a
+  meter. A `rate_limit` or `quota` error marks that login rate limited, and an authentication
+  error marks it logged out; the next Copilot login takes over.
+- Each model's context window, output cap and reasoning efforts come straight from Copilot's
+  model list, so `conduit setup copilot` needs no probing for them. Copilot's own `auto` router
+  is not listed.
+- Copilot's SDK has no way to load earlier turns into a session, so a cold start replays history
+  as a transcript at the top of the first prompt instead of as real turns.
+- Parts of the SDK's surface are marked experimental. conduit was built against
+  `@github/copilot-sdk` 1.0.34.
+
 ## Config
 
 TOML, looked up at `--config`, then `$CONDUIT_CONFIG`, then `./conduit.toml`, then
@@ -201,18 +273,19 @@ TOML, looked up at `--config`, then `$CONDUIT_CONFIG`, then `./conduit.toml`, th
 By default Claude runs isolated (`setting_sources = []`), so your CLAUDE.md, hooks,
 plugins and MCP servers stay out of the model. `ANTHROPIC_API_KEY` is removed from Claude
 Code's environment so usage goes to the subscription. `[providers.claude]` and
-`[providers.codex]` share the same keys for session limits, effort, context window and
-reasoning output; Codex adds `tool_settle_ms`. Logins themselves are managed in the web UI.
+`[providers.codex]` and `[providers.copilot]` share the same keys for session limits, effort,
+context window and reasoning output; Codex and Copilot add `tool_settle_ms`. Logins themselves
+are managed in the web UI.
 
 ## Development
 
 ```bash
-pnpm test                          # unit + mock-server tests (no Claude or Codex calls; Codex runs against a fake app-server)
+pnpm test                          # unit + mock-server tests (no Claude, Codex or Copilot calls; Codex runs against a fake app-server, Copilot against a fake runtime)
 pnpm typecheck
 node scripts/e2e.ts http://127.0.0.1:4100/v1   # live tool round trip against a running server (uses your quota)
 ```
 
-To add another agent (Grok, Copilot, ...), follow [docs/adding-a-provider.md](docs/adding-a-provider.md).
+To add another agent (Grok, ...), follow [docs/adding-a-provider.md](docs/adding-a-provider.md).
 
 Layout:
 
@@ -221,6 +294,8 @@ Layout:
 - `src/providers/`: what every conversation-backed provider shares: the turn lifecycle (`session.ts`), the session pool and failover (`conversationProvider.ts`), request matching and cold start (`matching.ts`, `conversation.ts`), pending tool calls (`pendingTools.ts`), failure classification (`failure.ts`) and usage types (`usage.ts`)
 - `src/providers/claude/`: the Claude Code adapter: session (`session.ts`, `options.ts`), tool bridge (`toolBridge.ts`), history seed (`seed.ts`), model limits and usage
 - `src/providers/codex/`: the Codex adapter: app-server client (`appServer.ts`), session, scratch home (`home.ts`), history seed, models and usage
+- `src/providers/copilot/`: the Copilot adapter: SDK runtime wrapper (`runtime.ts`), session and its SDK translation (`session.ts`, `translate.ts`), history transcript (`seed.ts`), models and usage
+- `src/routing/`: model routing: id normalization and default chains (`canonical.ts`), the persisted chains and aliases (`store.ts`), and the router that merges models across providers and fails over (`router.ts`)
 - `src/providers/mock/`: the capture-mode model
 - `src/capture/`: the JSON recorder
 - `src/providers/`: also provider entries (`store.ts`) and priority routing and usage (`registry.ts`)
@@ -233,9 +308,9 @@ and its own orchestration layer, which is more machinery than a stateless HTTP f
 
 ## Terms
 
-conduit drives your own Claude Code and Codex installs for your own use. Anthropic's and
-OpenAI's terms restrict offering subscription logins or limits through third-party products,
-so don't expose a conduit instance to other people.
+conduit drives your own Claude Code, Codex and GitHub Copilot installs for your own use.
+Anthropic's, OpenAI's and GitHub's terms restrict offering subscription logins or limits through
+third-party products, so don't expose a conduit instance to other people.
 
 ## Configure GitHub Copilot Desktop
 

@@ -1,7 +1,8 @@
-import type { ClaudeConfig, CodexConfig } from "../config.ts";
+import type { ClaudeConfig, CodexConfig, CopilotConfig } from "../config.ts";
 import { log } from "../log.ts";
 import { fetchClaudeUsage } from "./claude/usage.ts";
 import { fetchCodexUsage } from "./codex/usage.ts";
+import { fetchCopilotUsage } from "./copilot/usage.ts";
 import type { ProviderUsage } from "./usage.ts";
 import type { ProviderEntry, ProviderStore, ProviderType } from "./store.ts";
 
@@ -47,9 +48,14 @@ export type UsageSource = (entry: ProviderEntry) => Promise<ProviderUsage>;
 export interface BaseConfigs {
   claude: ClaudeConfig;
   codex: CodexConfig;
+  copilot: CopilotConfig;
 }
 
-const PRODUCT: Record<ProviderType, string> = { claude: "Claude Code", codex: "Codex" };
+const PRODUCT: Record<ProviderType, string> = {
+  claude: "Claude Code",
+  codex: "Codex",
+  copilot: "GitHub Copilot",
+};
 
 export interface TurnTokens {
   prompt: number;
@@ -91,6 +97,13 @@ export class ProviderRegistry {
     const { codex } = this.base;
     if (entry.configDir === undefined) return codex;
     return { ...codex, env: { ...codex.env, CODEX_HOME: entry.configDir } };
+  }
+
+  /** Copilot settings for one provider: the shared config plus its own COPILOT_HOME. */
+  copilotConfig(entry: ProviderEntry): CopilotConfig {
+    const { copilot } = this.base;
+    if (entry.configDir === undefined) return copilot;
+    return { ...copilot, env: { ...copilot.env, COPILOT_HOME: entry.configDir } };
   }
 
   /**
@@ -197,9 +210,14 @@ export class ProviderRegistry {
   }
 
   private readUsage(entry: ProviderEntry): Promise<ProviderUsage> {
-    return entry.type === "codex"
-      ? fetchCodexUsage(this.codexConfig(entry))
-      : fetchClaudeUsage(this.claudeConfig(entry));
+    switch (entry.type) {
+      case "codex":
+        return fetchCodexUsage(this.codexConfig(entry));
+      case "copilot":
+        return fetchCopilotUsage(this.copilotConfig(entry));
+      case "claude":
+        return fetchClaudeUsage(this.claudeConfig(entry));
+    }
   }
 
   private health(entry: ProviderEntry): ProviderHealth {

@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import type { Config } from "./config.ts";
 import { log } from "./log.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
+import type { ModelRouter } from "./routing/router.ts";
 import type { UiMount } from "./server.ts";
 
 const uiRoot = new URL("../ui/", import.meta.url);
@@ -11,6 +12,7 @@ const serverEntry = new URL("server/index.ts", uiRoot);
 interface UiModule {
   createUiHandle(options: {
     registry: ProviderRegistry;
+    router: ModelRouter;
     apiKey: string | undefined;
     dev: boolean;
     cspReportOnly: boolean;
@@ -32,6 +34,7 @@ export function allowedHosts(config: Config): string[] {
 export async function loadUi(
   config: Config,
   registry: ProviderRegistry,
+  router: ModelRouter,
 ): Promise<UiMount | undefined> {
   if (!config.ui.enabled) return undefined;
   if (!existsSync(serverEntry)) {
@@ -42,6 +45,7 @@ export async function loadUi(
     const mod = (await import(serverEntry.href)) as UiModule;
     return await mod.createUiHandle({
       registry,
+      router,
       apiKey: config.server.apiKey,
       dev: true,
       cspReportOnly: config.ui.cspReportOnly,

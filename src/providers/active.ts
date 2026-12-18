@@ -1,11 +1,25 @@
 import type { Config } from "../config.ts";
 import { ClaudeProvider } from "./claude/provider.ts";
 import { CodexProvider } from "./codex/provider.ts";
+import { CopilotProvider } from "./copilot/provider.ts";
+import { persistedRouter } from "../routing/router.ts";
 import { ProviderRegistry } from "./registry.ts";
 import { ProviderStore } from "./store.ts";
 
-/** The providers a one-shot command talks to. Codex lists models only once a Codex login is added. */
-export function activeProviders(config: Config): Array<ClaudeProvider | CodexProvider> {
-  const registry = new ProviderRegistry(new ProviderStore(), config);
-  return [new ClaudeProvider(config.claude, registry), new CodexProvider(config.codex, registry)];
+/** Every agent provider, sharing one registry of logins. */
+export function agentProviders(config: Config, registry: ProviderRegistry) {
+  return {
+    claude: new ClaudeProvider(config.claude, registry),
+    codex: new CodexProvider(config.codex, registry),
+    copilot: new CopilotProvider(config.copilot, registry),
+  };
+}
+
+/** The providers and model router a one-shot command talks to. Codex and Copilot list models only once a login is added. */
+export function activeProviders(config: Config) {
+  const providers = agentProviders(config, new ProviderRegistry(new ProviderStore(), config));
+  return {
+    providers: Object.values(providers),
+    router: persistedRouter(providers, config.defaultProvider),
+  };
 }

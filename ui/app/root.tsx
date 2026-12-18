@@ -6,6 +6,7 @@ import {
   Link,
   Links,
   Meta,
+  NavLink,
   Outlet,
   redirect,
   Scripts,
@@ -95,7 +96,26 @@ export default function App({ loaderData }: Route.ComponentProps) {
           <span className="inline-block size-2.5 rounded-full bg-primary" />
           conduit
         </Link>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-4">
+          <nav className="flex items-center gap-4 text-sm" aria-label="Sections">
+            <NavLink
+              to="/"
+              end
+              className={({ isActive }) =>
+                isActive ? "text-foreground" : "text-muted-foreground hover:text-foreground"
+              }
+            >
+              Providers
+            </NavLink>
+            <NavLink
+              to="/models"
+              className={({ isActive }) =>
+                isActive ? "text-foreground" : "text-muted-foreground hover:text-foreground"
+              }
+            >
+              Models
+            </NavLink>
+          </nav>
           {signedIn ? (
             <Form method="post" action="/logout">
               <button type="submit" className="text-sm text-muted-foreground hover:text-foreground">

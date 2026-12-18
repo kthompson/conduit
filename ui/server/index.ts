@@ -74,6 +74,7 @@ export async function createUiHandle(options: UiOptions): Promise<UiHandle> {
       const context = new RouterContextProvider();
       const value: ConduitContext = {
         registry: options.registry,
+        router: options.router,
         apiKey: options.apiKey,
         dev: options.dev,
         cspReportOnly: options.cspReportOnly,

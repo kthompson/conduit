@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { parse } from "smol-toml";
 
-export type ProviderName = "claude" | "codex" | "mock";
+export type ProviderName = "claude" | "codex" | "copilot" | "mock";
 export type ReasoningOutput = "reasoning_content" | "think_tags" | "none";
 
 export interface ServerConfig {
@@ -54,6 +54,11 @@ export interface CodexConfig extends AgentConfig {
   toolSettleMs: number;
 }
 
+export interface CopilotConfig extends AgentConfig {
+  /** Milliseconds to wait for more parallel tool calls before handing the batch to the client. */
+  toolSettleMs: number;
+}
+
 export interface UiConfig {
   /** Serve the web UI at /ui. */
   enabled: boolean;
@@ -70,6 +75,7 @@ export interface Config {
   defaultProvider: ProviderName;
   claude: ClaudeConfig;
   codex: CodexConfig;
+  copilot: CopilotConfig;
   /** File the config was read from, if any. */
   source: string | undefined;
 }
@@ -113,6 +119,18 @@ export function defaultConfig(): Config {
       toolTimeoutSeconds: 3600,
       effort: undefined,
       contextWindow: 272_000,
+      reasoning: "reasoning_content",
+      toolSettleMs: 150,
+      env: {},
+    },
+    copilot: {
+      binary: undefined,
+      cwd: process.cwd(),
+      sessionIdleSeconds: 900,
+      maxSessions: 8,
+      toolTimeoutSeconds: 3600,
+      effort: undefined,
+      contextWindow: 200_000,
       reasoning: "reasoning_content",
       toolSettleMs: 150,
       env: {},
@@ -202,6 +220,14 @@ function applyToml(config: Config, raw: Record<string, unknown>, file: string): 
     c.toolSettleMs =
       num(codex.tool_settle_ms, where("providers.codex.tool_settle_ms")) ?? c.toolSettleMs;
   }
+
+  const copilot = table(providers?.copilot, where("providers.copilot"));
+  if (copilot) {
+    const c = config.copilot;
+    applyAgentToml(c, copilot, "providers.copilot", where);
+    c.toolSettleMs =
+      num(copilot.tool_settle_ms, where("providers.copilot.tool_settle_ms")) ?? c.toolSettleMs;
+  }
 }
 
 /** The keys every agent provider table shares. */
@@ -237,8 +263,12 @@ function applyAgentToml(
 }
 
 function providerName(value: string, where: string): ProviderName {
-  if (value === "claude" || value === "codex" || value === "mock") return value;
-  throw new Error(`${where}: unknown provider "${value}" (expected claude, codex or mock)`);
+  if (value === "claude" || value === "codex" || value === "copilot" || value === "mock") {
+    return value;
+  }
+  throw new Error(
+    `${where}: unknown provider "${value}" (expected claude, codex, copilot or mock)`,
+  );
 }
 
 function table(value: unknown, where: string): Record<string, unknown> | undefined {

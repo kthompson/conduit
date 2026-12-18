@@ -53,6 +53,11 @@ export interface Provider {
   /** Whether this provider serves `model`, judged from its id alone. */
   owns(model: string): boolean;
   listModels(): Promise<ModelEntry[]>;
+  /**
+   * Whether `input` continues a conversation this provider is holding live (a follow-up, or
+   * tool results it is waiting for). Lets the router send it back to the provider it started on.
+   */
+  continues?(input: TurnInput): boolean;
   /** Runs one turn. The stream always ends with a `done` or `error` event. */
   turn(input: TurnInput): AsyncIterable<TurnEvent>;
   close(): Promise<void>;

@@ -15,7 +15,7 @@ export function meta() {
 export function loader({ context }: Route.LoaderArgs) {
   const { registry } = context.get(conduitContext);
   const providers = toView(registry.status());
-  // Usage streams in per provider; each read spawns a Claude Code or Codex process and is cached for a minute.
+  // Usage streams in per provider; each read spawns a Claude Code, Codex or Copilot process and is cached for a minute.
   return {
     providers: providers.map((p) => ({ provider: p, usage: usageView(registry, p.id) })),
   };
