@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, Power, RefreshCw, Trash2 } from "lucide-react";
 import { Suspense } from "react";
 import { Await, Form, Link } from "react-router";
+import { BrandIcon, PRODUCT } from "#app/components/brand-icon.tsx";
 import { UsageMeters, UsageSkeleton } from "#app/components/usage-meter.tsx";
 import { Badge } from "#app/components/ui/badge.tsx";
 import { Button } from "#app/components/ui/button.tsx";
@@ -23,22 +24,31 @@ export function ProviderCard({
   usage: Promise<UsageView>;
 }) {
   const state = health[provider.health];
+  // Priority only ranks logins of the same type, so a lone login has nothing to rank.
+  const ranked = provider.priority > 1 || !provider.isLast;
+  // The given name only tells logins of one type apart; a lone login is just the product.
+  const label = ranked ? provider.name : (PRODUCT[provider.type] ?? provider.name);
   return (
     <Card className={provider.enabled ? "" : "opacity-70"}>
       <CardHeader>
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="flex size-6 items-center justify-center rounded-full bg-secondary text-xs font-semibold tabular-nums">
-              {provider.priority}
-            </span>
+            {ranked ? (
+              <span className="flex size-6 items-center justify-center rounded-full bg-secondary text-xs font-semibold tabular-nums">
+                {provider.priority}
+              </span>
+            ) : null}
+            <BrandIcon name={provider.type} />
             <CardTitle>
               <Link to={`/providers/${provider.id}`} className="hover:underline">
-                {provider.name}
+                {label}
               </Link>
             </CardTitle>
-            <Badge variant="outline" className="capitalize">
-              {provider.type}
-            </Badge>
+            {ranked ? (
+              <Badge variant="outline" className="capitalize">
+                {provider.type}
+              </Badge>
+            ) : null}
             <Badge variant={state.variant}>{state.label}</Badge>
           </div>
           <Suspense fallback={<p className="h-4 w-48 animate-pulse rounded bg-muted" />}>
@@ -66,33 +76,35 @@ export function ProviderCard({
             </p>
           ) : null}
         </div>
-        <Form method="post" className="flex shrink-0 gap-1">
-          <input type="hidden" name="id" value={provider.id} />
-          <Button
-            type="submit"
-            name="intent"
-            value="up"
-            variant="ghost"
-            size="icon-sm"
-            disabled={provider.priority === 1}
-            aria-label={`Raise priority of ${provider.name}`}
-            title="Higher priority"
-          >
-            <ArrowUp />
-          </Button>
-          <Button
-            type="submit"
-            name="intent"
-            value="down"
-            variant="ghost"
-            size="icon-sm"
-            disabled={provider.isLast}
-            aria-label={`Lower priority of ${provider.name}`}
-            title="Lower priority"
-          >
-            <ArrowDown />
-          </Button>
-        </Form>
+        {ranked ? (
+          <Form method="post" className="flex shrink-0 gap-1">
+            <input type="hidden" name="id" value={provider.id} />
+            <Button
+              type="submit"
+              name="intent"
+              value="up"
+              variant="ghost"
+              size="icon-sm"
+              disabled={provider.priority === 1}
+              aria-label={`Raise priority of ${provider.name}`}
+              title="Higher priority"
+            >
+              <ArrowUp />
+            </Button>
+            <Button
+              type="submit"
+              name="intent"
+              value="down"
+              variant="ghost"
+              size="icon-sm"
+              disabled={provider.isLast}
+              aria-label={`Lower priority of ${provider.name}`}
+              title="Lower priority"
+            >
+              <ArrowDown />
+            </Button>
+          </Form>
+        ) : null}
       </CardHeader>
       <CardContent>
         <Suspense fallback={<UsageSkeleton />}>

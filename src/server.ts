@@ -69,6 +69,9 @@ export async function startServer(
     try {
       if (bodyError !== undefined) throw bodyError;
       if (req.method === "OPTIONS") return send(res, trace, 204, undefined);
+      if (ui && url.pathname === "/" && (req.method === "GET" || req.method === "HEAD")) {
+        return void res.writeHead(302, { location: "/ui/" }).end();
+      }
       if (path === "/health" || path === "/") {
         return send(res, trace, 200, { status: "ok", name: "conduit" });
       }

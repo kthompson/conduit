@@ -3,6 +3,7 @@ import { data, Form } from "react-router";
 import { z } from "zod";
 import type { ProviderName } from "../../../src/config.ts";
 import type { Route } from "./+types/models.ts";
+import { BrandIcon, PRODUCT } from "#app/components/brand-icon.tsx";
 import { Badge } from "#app/components/ui/badge.tsx";
 import { Button } from "#app/components/ui/button.tsx";
 import {
@@ -19,12 +20,6 @@ import { redirectWithToast } from "#app/utils/toast.server.ts";
 export function meta() {
   return [{ title: "Models · conduit" }];
 }
-
-const PRODUCT: Record<string, string> = {
-  claude: "Claude Code",
-  codex: "Codex",
-  copilot: "GitHub Copilot",
-};
 
 export async function loader({ context }: Route.LoaderArgs) {
   const { router } = context.get(conduitContext);
@@ -148,6 +143,7 @@ export default function Models({ loaderData }: Route.ComponentProps) {
                           <span className="text-xs text-muted-foreground tabular-nums">
                             {i + 1}
                           </span>
+                          <BrandIcon name={name} className="size-4" />
                           <span className="px-1 text-sm">{PRODUCT[name] ?? name}</span>
                           <Button
                             type="submit"

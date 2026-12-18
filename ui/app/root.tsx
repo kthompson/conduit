@@ -115,6 +115,14 @@ export default function App({ loaderData }: Route.ComponentProps) {
             >
               Models
             </NavLink>
+            <NavLink
+              to="/clients"
+              className={({ isActive }) =>
+                isActive ? "text-foreground" : "text-muted-foreground hover:text-foreground"
+              }
+            >
+              Clients
+            </NavLink>
           </nav>
           {signedIn ? (
             <Form method="post" action="/logout">

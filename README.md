@@ -314,7 +314,7 @@ third-party products, so don't expose a conduit instance to other people.
 
 ## Configure GitHub Copilot Desktop
 
-`conduit setup copilot` registers conduit's models in Copilot Desktop's custom-model settings, including max prompt/output tokens, so sessions compact at the right size.
+`conduit setup copilot` registers conduit's models in Copilot Desktop's custom-model settings, including max prompt/output tokens, so sessions compact at the right size. The web UI's **Clients** page does the same with Preview and Apply buttons.
 
 ```sh
 conduit setup copilot            # dry run: prints what would change

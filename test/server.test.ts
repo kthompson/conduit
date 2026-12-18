@@ -98,3 +98,23 @@ test("captures every exchange with secrets redacted", () => {
   const record = JSON.parse(readFileSync(path.join(captureDir, run!, files[0]!), "utf8"));
   assert.match(record.request.headers.authorization, /^<redacted/);
 });
+
+test("the bare root redirects to the UI only when one is mounted", async () => {
+  const bare = await fetch(`${server.url}/`);
+  assert.equal(bare.status, 200);
+
+  const config = defaultConfig();
+  config.server.port = 0;
+  config.defaultProvider = "mock";
+  const ui = { owns: () => false, handle: () => {}, close: async () => {} };
+  const withUi = await startServer(config, { mock: new MockProvider({ delayMs: 0 }) }, ui);
+  try {
+    const root = await fetch(`${withUi.url}/`, { redirect: "manual" });
+    assert.equal(root.status, 302);
+    assert.equal(root.headers.get("location"), "/ui/");
+    assert.equal((await fetch(`${withUi.url}/health`)).status, 200);
+    assert.equal((await fetch(`${withUi.url}/v1/`)).status, 200);
+  } finally {
+    await withUi.close();
+  }
+});
