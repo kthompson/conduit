@@ -21,6 +21,10 @@ id = "codex"
 name = "Codex provider"
 
 [[groups]]
+id = "copilot"
+name = "Copilot provider"
+
+[[groups]]
 id = "tooling"
 name = "Tooling"
 
@@ -79,6 +83,22 @@ group = "providers"
 summary = "Holds a model's tool call open until the HTTP client returns its result."
 code = ["src/providers/pendingTools.ts"]
 docs = ["README.md#how-conversations-map-onto-live-sessions"]
+
+[[primitives]]
+id = "model-router"
+name = "Model router"
+group = "providers"
+summary = "Merges a model across providers by normalized id and fails over down its chain of providers."
+code = ["src/routing/router.ts", "src/routing/canonical.ts"]
+docs = ["README.md#model-routing-and-failover"]
+
+[[primitives]]
+id = "route-store"
+name = "Route store"
+group = "providers"
+summary = "Persisted per-model provider chains and model aliases, edited from the Models page."
+code = ["src/routing/store.ts", "ui/app/routes/models.tsx"]
+docs = ["README.md#model-routing-and-failover"]
 
 [[primitives]]
 id = "provider-routing"
@@ -173,6 +193,42 @@ code = ["src/providers/codex/usage.ts"]
 docs = ["README.md#providers-and-the-web-ui"]
 
 [[primitives]]
+id = "copilot-sessions"
+name = "Copilot sessions"
+group = "copilot"
+summary = "One live Copilot runtime and SDK session per conversation, with the client's tools as custom tools."
+code = [
+  "src/providers/copilot/session.ts",
+  "src/providers/copilot/translate.ts",
+  "src/providers/copilot/runtime.ts",
+]
+docs = ["README.md#github-copilot-as-a-provider"]
+
+[[primitives]]
+id = "copilot-provider"
+name = "Copilot provider"
+group = "copilot"
+summary = "Copilot model listing, effort filtering and session creation."
+code = ["src/providers/copilot/provider.ts", "src/providers/copilot/models.ts"]
+docs = ["README.md#models-and-effort"]
+
+[[primitives]]
+id = "copilot-seed"
+name = "Copilot history seeding"
+group = "copilot"
+summary = "Replays earlier history as a transcript that leads the first prompt of a fresh session."
+code = ["src/providers/copilot/seed.ts"]
+docs = ["README.md#how-conversations-map-onto-live-sessions"]
+
+[[primitives]]
+id = "copilot-usage"
+name = "Copilot usage"
+group = "copilot"
+summary = "Account and premium-request quota read from the Copilot account."
+code = ["src/providers/copilot/usage.ts"]
+docs = ["README.md#providers-and-the-web-ui"]
+
+[[primitives]]
 id = "mock-provider"
 name = "Mock provider"
 group = "providers"
@@ -238,6 +294,7 @@ code = [
   "src/providers/claude/toolBridge.ts",
   "src/providers/claude/session.ts",
   "src/providers/codex/session.ts",
+  "src/providers/copilot/session.ts",
   "src/providers/pendingTools.ts",
 ]
 docs = ["README.md#how-conversations-map-onto-live-sessions"]
@@ -291,9 +348,21 @@ code = ["src/providers/codex/home.ts", "src/providers/codex/appServer.ts"]
 docs = ["README.md#codex"]
 
 [[invariants]]
+id = "copilot-as-model"
+summary = "Copilot gets only the client's tools, a replaced system prompt and refused permissions; none of its own."
+code = ["src/providers/copilot/translate.ts", "src/providers/copilot/session.ts"]
+docs = ["README.md#github-copilot-as-a-provider"]
+
+[[invariants]]
+id = "copilot-isolation"
+summary = "Copilot runs in empty mode without COPILOT_PROVIDER_*, COPILOT_MODEL or COPILOT_OFFLINE, so it can't loop back."
+code = ["src/providers/copilot/runtime.ts"]
+docs = ["README.md#github-copilot-as-a-provider"]
+
+[[invariants]]
 id = "model-ownership"
-summary = "A model id is served by the provider that owns it; unclaimed ids go to default_provider."
-code = ["src/server.ts", "src/providers/types.ts"]
+summary = "A model goes down its chain of listing providers; ids nobody lists go to an owner, else default_provider."
+code = ["src/server.ts", "src/providers/types.ts", "src/routing/router.ts"]
 docs = ["README.md#models-and-effort"]
 
 [[invariants]]

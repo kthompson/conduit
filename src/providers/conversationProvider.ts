@@ -83,6 +83,10 @@ export abstract class ConversationProvider<S extends BaseSession> implements Pro
     }
   }
 
+  continues(input: TurnInput): boolean {
+    return this.lookup(input, new Set()).match.kind !== "none";
+  }
+
   async close(): Promise<void> {
     clearInterval(this.reaper);
     for (const s of this.sessions) s.close("server shutting down");
@@ -102,6 +106,19 @@ export abstract class ConversationProvider<S extends BaseSession> implements Pro
     );
   }
 
+  /** The live session a request continues, if any, along with what was worked out to find it. */
+  private lookup(input: TurnInput, failed: ReadonlySet<string>) {
+    const { system, conversation } = splitSystem(input.request.messages);
+    const tools = (input.request.tools ?? []).filter((t) => t.type === "function");
+    const key = sessionKey({ system, tools, model: input.upstreamModel, effort: input.effort });
+    const prints = conversation.map(fingerprint);
+    const usable = [...this.sessions].filter(
+      (s) => !failed.has(s.providerId) && this.registry?.store.get(s.providerId)?.enabled !== false,
+    );
+    const match = matchSession(usable, key, conversation, prints);
+    return { system, conversation, tools, key, prints, match };
+  }
+
   /**
    * Finds or starts the session for a request. Matching and starting happen with
    * no await in between, so two concurrent requests can never claim the same session.
@@ -110,16 +127,7 @@ export abstract class ConversationProvider<S extends BaseSession> implements Pro
     input: TurnInput,
     failed: ReadonlySet<string>,
   ): { providerId: string; events: AsyncIterable<TurnEvent> } {
-    const { request } = input;
-    const { system, conversation } = splitSystem(request.messages);
-    const tools = (request.tools ?? []).filter((t) => t.type === "function");
-    const key = sessionKey({ system, tools, model: input.upstreamModel, effort: input.effort });
-    const prints = conversation.map(fingerprint);
-
-    const usable = [...this.sessions].filter(
-      (s) => !failed.has(s.providerId) && this.registry?.store.get(s.providerId)?.enabled !== false,
-    );
-    const match = matchSession(usable, key, conversation, prints);
+    const { system, conversation, tools, key, prints, match } = this.lookup(input, failed);
     if (match.kind === "tools") {
       input.trace.note("matched live session awaiting tool results", { session: match.session.id });
       return {

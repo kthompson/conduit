@@ -5,7 +5,9 @@ import { Recorder, type Trace } from "./capture/recorder.ts";
 import { log } from "./log.ts";
 import { collectChat, streamChat } from "./openai/chat.ts";
 import { errorBody, HttpError, type ChatCompletionRequest } from "./openai/types.ts";
-import type { ModelEntry, Provider } from "./providers/types.ts";
+import type { Provider } from "./providers/types.ts";
+import { ModelRouter, type Candidate } from "./routing/router.ts";
+import { RouteStore } from "./routing/store.ts";
 
 const MAX_BODY_BYTES = 64 * 1024 * 1024;
 const EFFORT_SUFFIX = /^(.+?)[:@](low|medium|high|xhigh|max|ultra)$/;
@@ -25,43 +27,28 @@ export interface ConduitServer {
 }
 
 interface Route {
-  provider: Provider;
-  upstream: string;
+  /** The providers to try, best first. */
+  candidates: Candidate[];
   effort: string | undefined;
 }
 
+/**
+ * `router` decides which providers serve a model; the one given here is in memory only,
+ * so pass the persisted one (the web UI edits it) when serving for real.
+ */
 export async function startServer(
   config: Config,
   providers: Partial<Record<ProviderName, Provider>>,
   ui?: UiMount,
+  router: ModelRouter = new ModelRouter(providers, new RouteStore(), config.defaultProvider),
 ): Promise<ConduitServer> {
   const recorder = new Recorder(config.capture.enabled ? config.capture.dir : undefined);
 
-  const resolve = (model: string): Route => {
+  const resolve = async (model: string): Promise<Route> => {
     const suffix = EFFORT_SUFFIX.exec(model);
     const base = suffix?.[1] ?? model;
     const effort = suffix ? suffix[2] : undefined;
-    return { provider: ownerOf(base), upstream: base, effort };
-  };
-
-  /** The provider that serves `model`; models nobody claims go to the default provider. */
-  const ownerOf = (model: string): Provider => {
-    for (const provider of Object.values(providers)) {
-      if (provider?.owns(model)) return provider;
-    }
-    return need(config.defaultProvider);
-  };
-
-  const need = (name: ProviderName): Provider => {
-    const provider = providers[name];
-    if (!provider) {
-      throw new HttpError(
-        400,
-        `provider "${name}" is not enabled on this server`,
-        "model_not_found",
-      );
-    }
-    return provider;
+    return { candidates: await router.candidates(base), effort };
   };
 
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
@@ -88,10 +75,10 @@ export async function startServer(
       authorize(req, config.server.apiKey);
 
       if (req.method === "GET" && path === "/models") {
-        return send(res, trace, 200, { object: "list", data: await listModels(providers) });
+        return send(res, trace, 200, { object: "list", data: await listModels(router) });
       }
       if (req.method === "POST" && path === "/chat/completions") {
-        return await chat(req, res, trace, body, resolve);
+        return await chat(req, res, trace, body, resolve, router);
       }
       throw new HttpError(
         404,
@@ -145,29 +132,30 @@ async function chat(
   res: ServerResponse,
   trace: Trace,
   body: unknown,
-  resolve: (model: string) => Route,
+  resolve: (model: string) => Promise<Route>,
+  router: ModelRouter,
 ) {
   const request = validateChat(body);
-  const route = resolve(request.model);
+  const route = await resolve(request.model);
+  const primary = route.candidates[0] as Candidate;
   const aborter = new AbortController();
   res.on("close", () => {
     if (!res.writableFinished) aborter.abort();
   });
 
-  const { settings } = route.provider;
+  const { settings } = primary.provider;
   const effort = request.reasoning_effort ?? route.effort ?? settings.effort;
   log.info("chat", {
     model: request.model,
-    provider: route.provider.name,
+    provider: route.candidates.map((c) => c.name).join(" > "),
     messages: request.messages.length,
     tools: request.tools?.length ?? 0,
     stream: request.stream === true,
     effort,
   });
 
-  const events = route.provider.turn({
+  const events = router.turn(route.candidates, {
     request,
-    upstreamModel: route.upstream,
     effort,
     signal: aborter.signal,
     trace,
@@ -210,14 +198,10 @@ function validateChat(body: unknown): ChatCompletionRequest {
   return r as ChatCompletionRequest;
 }
 
-async function listModels(providers: Partial<Record<ProviderName, Provider>>) {
+async function listModels(router: ModelRouter) {
   const created = Math.floor(Date.now() / 1000);
-  const seen = new Set<string>();
   const data: Array<Record<string, unknown>> = [];
-  const add = (provider: Provider, m: ModelEntry) => {
-    if (seen.has(m.id)) return;
-    seen.add(m.id);
-    const contextWindow = m.contextWindow ?? provider.settings.contextWindow;
+  for (const m of await router.listModels()) {
     data.push({
       id: m.id,
       object: "model",
@@ -226,21 +210,13 @@ async function listModels(providers: Partial<Record<ProviderName, Provider>>) {
       ...(m.displayName ? { display_name: m.displayName } : {}),
       ...(m.supportedEfforts ? { supported_reasoning_efforts: m.supportedEfforts } : {}),
       ...(m.maxOutputTokens ? { max_output_tokens: m.maxOutputTokens } : {}),
-      ...(contextWindow ? { context_window: contextWindow, context_length: contextWindow } : {}),
+      ...(m.contextWindow
+        ? { context_window: m.contextWindow, context_length: m.contextWindow }
+        : {}),
     });
-  };
-  for (const provider of Object.values(providers)) {
-    if (!provider) continue;
-    try {
-      for (const m of await provider.listModels()) add(provider, m);
-    } catch (error) {
-      // One provider being unavailable must not hide the others' models.
-      log.warn("could not list models", { provider: provider.name, error: String(error) });
-    }
   }
   return data;
 }
-
 function authorize(req: IncomingMessage, apiKey: string | undefined) {
   if (apiKey === undefined) return;
   const header = req.headers.authorization;

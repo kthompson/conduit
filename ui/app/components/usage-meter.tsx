@@ -30,12 +30,7 @@ export function UsageMeters({ usage }: { usage: UsageView }) {
           />
         </div>
       ))}
-      {usage.extraUsage?.enabled ? (
-        <p className="text-sm text-muted-foreground">
-          Extra usage: {usage.extraUsage.used ?? "n/a"}
-          {usage.extraUsage.limit ? ` of ${usage.extraUsage.limit}` : ""} this month
-        </p>
-      ) : null}
+      {usage.extraUsage?.enabled ? <ExtraUsage extra={usage.extraUsage} /> : null}
       {usage.windows.length === 0 && !usage.error ? (
         <p className="text-sm text-muted-foreground">
           {usage.account?.billedToApi
@@ -44,6 +39,38 @@ export function UsageMeters({ usage }: { usage: UsageView }) {
         </p>
       ) : null}
       {usage.error ? <p className="text-sm text-warning">{usage.error}</p> : null}
+    </div>
+  );
+}
+
+function ExtraUsage({ extra }: { extra: NonNullable<UsageView["extraUsage"]> }) {
+  const { percent } = extra;
+  const spent = `${extra.used ?? "n/a"}${extra.limit ? ` of ${extra.limit}` : ""} this month`;
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-baseline justify-between text-sm">
+        <span>Extra usage</span>
+        <span className="text-muted-foreground tabular-nums">
+          {percent === undefined ? (
+            spent
+          ) : (
+            <>
+              <span className={cn("font-medium", extra.level === "high" && "text-destructive")}>
+                {percent}%
+              </span>
+              {` · ${spent}`}
+            </>
+          )}
+        </span>
+      </div>
+      {percent === undefined ? null : (
+        <Progress
+          value={percent}
+          className="bg-muted"
+          indicatorClassName={bar[extra.level]}
+          aria-label="Extra usage"
+        />
+      )}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import type { ProviderStatus } from "../../../src/providers/registry.ts";
 import type { ProviderRegistry } from "../../../src/providers/registry.ts";
+import type { ProviderUsage } from "../../../src/providers/usage.ts";
 import { formatDuration } from "./format.ts";
 
 export type Level = "ok" | "warn" | "high";
@@ -21,7 +22,16 @@ export interface UsageView {
     resetsIn: string | undefined;
     level: Level;
   }>;
-  extraUsage: { enabled: boolean; used: string | undefined; limit: string | undefined } | undefined;
+  extraUsage:
+    | {
+        enabled: boolean;
+        used: string | undefined;
+        limit: string | undefined;
+        /** Share of the monthly limit spent, when there is a limit. */
+        percent: number | undefined;
+        level: Level;
+      }
+    | undefined;
   error: string | undefined;
 }
 
@@ -43,7 +53,7 @@ export interface ProviderView {
 
 export function toView(statuses: ProviderStatus[]): ProviderView[] {
   const now = Date.now();
-  // Priority only matters between logins of one provider type: a Claude login never stands in for Codex.
+  // Priority only matters between logins of one provider type: a Claude login never stands in for Codex or Copilot.
   const ofType = (type: string) => statuses.filter((s) => s.entry.type === type);
   return statuses.map((s) => ({
     id: s.entry.id,
@@ -68,6 +78,21 @@ const money = (cents: number | null, currency: string) =>
     ? undefined
     : new Intl.NumberFormat("en-US", { style: "currency", currency }).format(cents / 100);
 
+function extraView(extra: NonNullable<ProviderUsage["extraUsage"]>): UsageView["extraUsage"] {
+  const { usedCredits, limit, currency } = extra;
+  const percent =
+    usedCredits !== null && limit !== null && limit > 0
+      ? Math.min(100, Math.round((usedCredits / limit) * 100))
+      : undefined;
+  return {
+    enabled: extra.enabled,
+    used: money(usedCredits, currency),
+    limit: money(limit, currency),
+    percent,
+    level: level(percent ?? 0),
+  };
+}
+
 /** Never rejects: a provider whose usage cannot be read shows the reason instead. */
 export async function usageView(
   registry: ProviderRegistry,
@@ -86,11 +111,7 @@ export async function usageView(
         resetsIn: w.resetsAt === null ? undefined : formatDuration(Date.parse(w.resetsAt) - now),
         level: level(w.percent),
       })),
-      extraUsage: usage.extraUsage && {
-        enabled: usage.extraUsage.enabled,
-        used: money(usage.extraUsage.usedCredits, usage.extraUsage.currency),
-        limit: money(usage.extraUsage.limit, usage.extraUsage.currency),
-      },
+      extraUsage: usage.extraUsage && extraView(usage.extraUsage),
       error: usage.error,
     };
   } catch (error) {

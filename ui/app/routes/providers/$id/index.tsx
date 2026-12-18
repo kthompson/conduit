@@ -28,10 +28,12 @@ export function loader({ params, context }: Route.LoaderArgs) {
   const { registry } = context.get(conduitContext);
   const entry = registry.store.get(params.id);
   if (!entry) throw data("No such provider", { status: 404 });
-  const login =
-    entry.type === "codex"
-      ? { variable: "CODEX_HOME", command: "codex login", product: "Codex" }
-      : { variable: "CLAUDE_CONFIG_DIR", command: "claude /login", product: "Claude Code" };
+  const logins = {
+    claude: { variable: "CLAUDE_CONFIG_DIR", command: "claude /login", product: "Claude Code" },
+    codex: { variable: "CODEX_HOME", command: "codex login", product: "Codex" },
+    copilot: { variable: "COPILOT_HOME", command: "copilot login", product: "GitHub Copilot" },
+  };
+  const login = logins[entry.type];
   const command =
     entry.configDir === undefined
       ? login.command

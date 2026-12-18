@@ -1,7 +1,9 @@
-import type { CodexConfig, Config } from "./config.ts";
+import type { CodexConfig, Config, CopilotConfig } from "./config.ts";
 import { openProbe } from "./providers/claude/probe.ts";
 import { fetchCodexModels } from "./providers/codex/models.ts";
 import { fetchCodexUsage } from "./providers/codex/usage.ts";
+import { fetchCopilotModels } from "./providers/copilot/models.ts";
+import { fetchCopilotUsage } from "./providers/copilot/usage.ts";
 import { ProviderRegistry } from "./providers/registry.ts";
 import { ProviderStore } from "./providers/store.ts";
 
@@ -23,6 +25,16 @@ export async function doctor(config: Config) {
   for (const login of logins) {
     process.stdout.write(`  Codex login "${login.name}"\n`);
     await doctorCodex(registry.codexConfig(login));
+  }
+  const copilotLogins = registry.store.enabled("copilot");
+  if (copilotLogins.length === 0) {
+    process.stdout.write(
+      "  note  No Copilot login yet; add one in the web UI (Providers, Add provider) to serve models as copilot/<model>\n",
+    );
+  }
+  for (const login of copilotLogins) {
+    process.stdout.write(`  Copilot login "${login.name}"\n`);
+    await doctorCopilot(registry.copilotConfig(login));
   }
   process.exit();
 }
@@ -58,6 +70,24 @@ async function doctorClaude(config: Config) {
     process.exitCode = 1;
   } finally {
     q.close();
+  }
+}
+
+async function doctorCopilot(config: CopilotConfig) {
+  const usage = await fetchCopilotUsage(config);
+  if (usage.account === undefined) {
+    bad(`could not talk to GitHub Copilot: ${usage.error ?? "no account reported"}`);
+    process.stdout.write("        Run `copilot login` once, or set providers.copilot.binary.\n");
+    process.exitCode = 1;
+    return;
+  }
+  ok(`Copilot reachable; auth: ${usage.account.auth}`);
+  try {
+    const list = await fetchCopilotModels(config);
+    ok(`models: ${list.map((m) => `copilot/${m.id}`).join(", ")}`);
+  } catch (error) {
+    bad(`could not list Copilot models: ${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = 1;
   }
 }
 

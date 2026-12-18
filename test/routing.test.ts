@@ -95,3 +95,39 @@ test("a provider that cannot list its models does not hide the others", async ()
     await s.close();
   }
 });
+
+test("a model served by two providers fails over to the second, and lists once", async () => {
+  const config = defaultConfig();
+  config.server.port = 0;
+  const failing: Provider = {
+    ...fake("claude", "claude-", [{ id: "claude-sonnet-5-5", ownedBy: "anthropic" }]),
+    async *turn() {
+      yield { type: "error", message: "No claude login is configured" };
+    },
+  };
+  const s = await startServer(config, {
+    claude: failing,
+    copilot: fake("copilot", "none-", [{ id: "claude-sonnet-5.5", ownedBy: "github-copilot" }]),
+  });
+  try {
+    const res = await fetch(`${s.url}/v1/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        model: "claude-sonnet-5-5",
+        messages: [{ role: "user", content: "hi" }],
+      }),
+    });
+    const body = (await res.json()) as { choices: Array<{ message: { content: string } }> };
+    assert.equal(body.choices[0]?.message.content, "copilot:claude-sonnet-5.5:-");
+    const models = (await (await fetch(`${s.url}/v1/models`)).json()) as {
+      data: Array<{ id: string }>;
+    };
+    assert.deepEqual(
+      models.data.map((m) => m.id),
+      ["claude-sonnet-5-5"],
+    );
+  } finally {
+    await s.close();
+  }
+});

@@ -16,7 +16,7 @@ export function meta() {
 }
 
 const schema = z.object({
-  type: z.enum(["claude", "codex"]),
+  type: z.enum(["claude", "codex", "copilot"]),
   name: z
     .string("Name is required")
     .trim()
@@ -92,6 +92,9 @@ export default function NewProvider({ actionData }: Route.ComponentProps) {
                 <option value="codex" className="bg-popover">
                   Codex (ChatGPT login)
                 </option>
+                <option value="copilot" className="bg-popover">
+                  GitHub Copilot (GitHub login)
+                </option>
               </select>
             </Field>
             <Field
@@ -110,7 +113,7 @@ export default function NewProvider({ actionData }: Route.ComponentProps) {
             <Field
               label="Config directory"
               field={fields.configDir}
-              hint="Optional. Where this login is stored (CLAUDE_CONFIG_DIR or CODEX_HOME). Leave empty to use ~/.config/conduit/accounts/<name>. To reuse a Codex login you already have, enter ~/.codex."
+              hint="Optional. Where this login is stored (CLAUDE_CONFIG_DIR, CODEX_HOME or COPILOT_HOME). Leave empty to use ~/.config/conduit/accounts/<name>. To reuse a Codex or Copilot login you already have, enter ~/.codex or ~/.copilot."
             >
               <Input
                 {...getInputProps(fields.configDir, { type: "text" })}
