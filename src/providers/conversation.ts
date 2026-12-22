@@ -69,13 +69,15 @@ export function sessionKey(input: {
   tools: FunctionTool[] | undefined;
   model: string;
   effort: string | undefined;
+  longContext?: boolean | undefined;
 }): string {
   const tools = (input.tools ?? []).map((t) => [
     t.function.name,
     t.function.description ?? "",
     t.function.parameters ?? {},
   ]);
-  return hash(JSON.stringify([input.system, tools, input.model, input.effort ?? ""]));
+  const tier = input.longContext ? "long" : "";
+  return hash(JSON.stringify([input.system, tools, input.model, input.effort ?? "", tier]));
 }
 
 function countImages(content: string | ContentPart[] | null | undefined): number {

@@ -9,6 +9,8 @@ import type { ProviderEntry, ProviderStore, ProviderType } from "./store.ts";
 const USAGE_CACHE_MS = 60_000;
 /** How long to avoid a provider after a rate limit that did not say when it resets. */
 const DEFAULT_COOLDOWN_MS = 5 * 60_000;
+/** A login whose last usage read shows a plan window or budget at this share is avoided until it lifts. */
+const SPENT_PERCENT = 100;
 
 export type ProviderHealth = "ready" | "rate_limited" | "auth_failed" | "disabled";
 
@@ -64,6 +66,38 @@ export interface TurnTokens {
 }
 
 /**
+ * Whether a usage read shows a plan window or the extra-usage budget used up,
+ * and when that lifts if the plan said (extra usage is monthly and names no date).
+ */
+function spentOf(
+  usage: ProviderUsage | undefined,
+  now: number,
+): { reason: string; until: number | undefined } | undefined {
+  if (!usage) return undefined;
+  const active = usage.windows.filter(
+    (w) => w.percent >= SPENT_PERCENT && (!w.resetsAt || Date.parse(w.resetsAt) > now),
+  );
+  if (active.length > 0) {
+    const resets = active.flatMap((w) => (w.resetsAt ? [Date.parse(w.resetsAt)] : []));
+    return {
+      reason: `${active[0]?.label} is used up`,
+      until: resets.length > 0 ? Math.min(...resets) : undefined,
+    };
+  }
+  const extra = usage.extraUsage;
+  if (
+    extra?.enabled &&
+    extra.usedCredits !== null &&
+    extra.limit !== null &&
+    extra.limit > 0 &&
+    extra.usedCredits >= extra.limit
+  ) {
+    return { reason: "Extra usage budget is used up", until: undefined };
+  }
+  return undefined;
+}
+
+/**
  * Runtime view over the configured providers: which one serves the next
  * request, which are cooling down, and what each has used.
  */
@@ -114,11 +148,19 @@ export class ProviderRegistry {
    */
   pick(exclude: ReadonlySet<string> = new Set(), type?: ProviderType): ProviderEntry | undefined {
     const candidates = this.store.enabled(type).filter((e) => !exclude.has(e.id));
+    for (const e of candidates) this.refreshStale(e);
     const ready = candidates.find((e) => this.health(e) === "ready");
     if (ready) return ready;
     return candidates
       .filter((e) => this.health(e) === "rate_limited")
-      .toSorted((a, b) => (this.rt(a.id).limitedUntil ?? 0) - (this.rt(b.id).limitedUntil ?? 0))[0];
+      .toSorted((a, b) => this.limitedUntil(a) - this.limitedUntil(b))[0];
+  }
+
+  /** Whether `type` has logins but none is ready, so another provider should be tried first. */
+  noneReady(type: ProviderType): boolean {
+    const logins = this.store.enabled(type);
+    for (const e of logins) this.refreshStale(e);
+    return logins.length > 0 && logins.every((e) => this.health(e) !== "ready");
   }
 
   status(): ProviderStatus[] {
@@ -128,11 +170,12 @@ export class ProviderRegistry {
   statusOf(entry: ProviderEntry): ProviderStatus {
     const rt = this.rt(entry.id);
     const health = this.health(entry);
+    const spent = health === "rate_limited" ? spentOf(rt.usage, this.now()) : undefined;
     return {
       entry,
       health,
-      detail: health === "auth_failed" ? rt.authFailed : rt.limitReason,
-      limitedUntil: health === "rate_limited" ? rt.limitedUntil : undefined,
+      detail: health === "auth_failed" ? rt.authFailed : (rt.limitReason ?? spent?.reason),
+      limitedUntil: health === "rate_limited" ? (rt.limitedUntil ?? spent?.until) : undefined,
       counters: { ...rt.counters },
     };
   }
@@ -229,7 +272,22 @@ export class ProviderRegistry {
       rt.limitedUntil = undefined;
       rt.limitReason = undefined;
     }
+    if (spentOf(rt.usage, this.now())) return "rate_limited";
     return "ready";
+  }
+
+  private limitedUntil(entry: ProviderEntry): number {
+    const rt = this.rt(entry.id);
+    return rt.limitedUntil ?? spentOf(rt.usage, this.now())?.until ?? 0;
+  }
+
+  /** Re-reads usage in the background so a spent plan is noticed before a request hits it. */
+  private refreshStale(entry: ProviderEntry): void {
+    const rt = this.rt(entry.id);
+    if (rt.inflight || (rt.usage && this.now() - rt.usage.fetchedAt < USAGE_CACHE_MS)) return;
+    this.usage(entry.id).catch((error: unknown) => {
+      log.debug("could not refresh usage", { provider: entry.id, error: String(error) });
+    });
   }
 
   private rt(id: string): Runtime {
