@@ -9,6 +9,7 @@ export interface CopilotModel {
   id: string;
   displayName: string | undefined;
   contextWindow: number | undefined;
+  maxPromptTokens?: number | undefined;
   maxOutputTokens: number | undefined;
   efforts: string[] | undefined;
 }
@@ -42,6 +43,7 @@ export async function copilotModels(
       id: m.id,
       displayName: m.displayName,
       contextWindow: m.contextWindow,
+      maxPromptTokens: m.maxPromptTokens,
       maxOutputTokens: m.maxOutputTokens,
       efforts: m.supportedEfforts,
     }));
@@ -59,6 +61,7 @@ export async function copilotModels(
   return models.map((m) =>
     Object.assign(m, {
       contextWindow: learned.get(m.id)?.contextWindow ?? m.contextWindow,
+      maxPromptTokens: learned.get(m.id)?.maxPromptTokens ?? m.maxPromptTokens,
       maxOutputTokens: learned.get(m.id)?.maxOutputTokens ?? m.maxOutputTokens,
     }),
   );
@@ -68,8 +71,9 @@ export const defaultCopilotDb = path.join(homedir(), ".copilot", "data.db");
 
 /** Max prompt tokens is what is left of the context window after reserving the output. */
 export function promptBudget(
-  m: Pick<CopilotModel, "contextWindow" | "maxOutputTokens">,
+  m: Pick<CopilotModel, "contextWindow" | "maxPromptTokens" | "maxOutputTokens">,
 ): number | null {
+  if (m.maxPromptTokens !== undefined) return m.maxPromptTokens;
   if (!m.contextWindow) return null;
   return Math.max(1, m.contextWindow - (m.maxOutputTokens ?? 0));
 }
