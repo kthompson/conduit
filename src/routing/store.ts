@@ -6,7 +6,13 @@ import { canonicalId } from "./canonical.ts";
 
 export const defaultRoutesPath = path.join(stateDir, "models.json");
 
-const names = z.enum(["claude", "codex", "copilot", "mock"]) satisfies z.ZodType<ProviderName>;
+const names = z.enum([
+  "claude",
+  "codex",
+  "copilot",
+  "openai",
+  "mock",
+]) satisfies z.ZodType<ProviderName>;
 
 const fileSchema = z.object({
   version: z.literal(1),

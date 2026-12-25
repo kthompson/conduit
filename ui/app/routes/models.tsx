@@ -46,7 +46,7 @@ const schema = z.discriminatedUnion("intent", [
   z.object({
     intent: z.literal("chain"),
     key: z.string().min(1),
-    act: z.string().regex(/^(?:(?:up|down|remove|add):(?:claude|codex|copilot)|reset)$/),
+    act: z.string().regex(/^(?:(?:up|down|remove|add):(?:claude|codex|copilot|openai)|reset)$/),
   }),
   z.object({ intent: z.literal("alias-add"), alias: z.string().trim(), target: z.string().trim() }),
   z.object({ intent: z.literal("alias-remove"), alias: z.string().min(1) }),

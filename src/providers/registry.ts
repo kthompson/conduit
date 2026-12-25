@@ -1,8 +1,9 @@
-import type { ClaudeConfig, CodexConfig, CopilotConfig } from "../config.ts";
+import type { ClaudeConfig, CodexConfig, CopilotConfig, OpenAIConfig } from "../config.ts";
 import { log } from "../log.ts";
 import { fetchClaudeUsage } from "./claude/usage.ts";
 import { fetchCodexUsage } from "./codex/usage.ts";
 import { fetchCopilotUsage } from "./copilot/usage.ts";
+import { fetchOpenAIUsage } from "./openai/usage.ts";
 import type { ProviderUsage } from "./usage.ts";
 import type { ProviderEntry, ProviderStore, ProviderType } from "./store.ts";
 
@@ -49,12 +50,14 @@ export interface BaseConfigs {
   claude: ClaudeConfig;
   codex: CodexConfig;
   copilot: CopilotConfig;
+  openai: OpenAIConfig;
 }
 
 const PRODUCT: Record<ProviderType, string> = {
   claude: "Claude Code",
   codex: "Codex",
   copilot: "GitHub Copilot",
+  openai: "The OpenAI-compatible server",
 };
 
 export interface TurnTokens {
@@ -215,6 +218,8 @@ export class ProviderRegistry {
         return fetchCodexUsage(this.codexConfig(entry));
       case "copilot":
         return fetchCopilotUsage(this.copilotConfig(entry));
+      case "openai":
+        return fetchOpenAIUsage(entry);
       case "claude":
         return fetchClaudeUsage(this.claudeConfig(entry));
     }

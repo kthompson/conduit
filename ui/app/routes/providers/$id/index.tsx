@@ -28,6 +28,21 @@ export function loader({ params, context }: Route.LoaderArgs) {
   const { registry } = context.get(conduitContext);
   const entry = registry.store.get(params.id);
   if (!entry) throw data("No such provider", { status: 404 });
+  const common = {
+    id: entry.id,
+    name: entry.name,
+    enabled: entry.enabled,
+    usage: usageView(registry, entry.id),
+  };
+  if (entry.type === "openai") {
+    return {
+      ...common,
+      configDir: undefined,
+      product: "OpenAI-compatible server",
+      command: undefined,
+      server: { baseUrl: entry.baseUrl, hasKey: entry.apiKey !== undefined },
+    };
+  }
   const logins = {
     claude: { variable: "CLAUDE_CONFIG_DIR", command: "claude /login", product: "Claude Code" },
     codex: { variable: "CODEX_HOME", command: "codex login", product: "Codex" },
@@ -39,13 +54,11 @@ export function loader({ params, context }: Route.LoaderArgs) {
       ? login.command
       : `${login.variable}=${shellQuote(entry.configDir)} ${login.command}`;
   return {
-    id: entry.id,
-    name: entry.name,
-    enabled: entry.enabled,
+    ...common,
     configDir: entry.configDir,
     product: login.product,
     command,
-    usage: usageView(registry, entry.id),
+    server: undefined,
   };
 }
 
@@ -54,15 +67,22 @@ export async function action({ params, context }: Route.ActionArgs) {
   const entry = registry.store.get(params.id);
   if (!entry) throw data("No such provider", { status: 404 });
   const result = await registry.verify(entry.id);
+  const server = entry.type === "openai";
   return redirectWithToast(`/providers/${entry.id}`, {
     type: result.ok ? "success" : "error",
-    title: result.ok ? "Login verified" : "Not logged in yet",
+    title: result.ok
+      ? server
+        ? "Connected"
+        : "Login verified"
+      : server
+        ? "Could not connect"
+        : "Not logged in yet",
     description: result.message,
   });
 }
 
 export default function ProviderDetail({ loaderData }: Route.ComponentProps) {
-  const { id, name, configDir, product, command, usage } = loaderData;
+  const { id, name, configDir, product, command, server, usage } = loaderData;
   const navigation = useNavigation();
   const verifying = navigation.state === "submitting";
   return (
@@ -78,7 +98,12 @@ export default function ProviderDetail({ loaderData }: Route.ComponentProps) {
           <div className="space-y-1.5">
             <CardTitle className="text-xl">{name}</CardTitle>
             <CardDescription>
-              {configDir ? (
+              {server ? (
+                <>
+                  <code className="font-mono">{server.baseUrl}</code>
+                  {server.hasKey ? ", with an API key" : ", no API key"}
+                </>
+              ) : configDir ? (
                 <>
                   Login stored in <code className="font-mono">{configDir}</code>
                 </>
@@ -91,20 +116,35 @@ export default function ProviderDetail({ loaderData }: Route.ComponentProps) {
         <CardContent className="space-y-6">
           <section className="space-y-2">
             <h2 className="flex items-center gap-2 font-medium">
-              <ShieldCheck className="size-4" /> Log in
+              <ShieldCheck className="size-4" /> {command ? "Log in" : "Connection"}
             </h2>
-            <p className="text-sm text-muted-foreground">
-              Run this in a terminal and finish signing in. Then verify.
-            </p>
-            <div className="flex items-center justify-between gap-2 rounded-md border bg-muted px-3 py-2">
-              <code className="font-mono text-sm break-all">{command}</code>
-              <CopyButton text={command} />
-            </div>
+            {command ? (
+              <>
+                <p className="text-sm text-muted-foreground">
+                  Run this in a terminal and finish signing in. Then verify.
+                </p>
+                <div className="flex items-center justify-between gap-2 rounded-md border bg-muted px-3 py-2">
+                  <code className="font-mono text-sm break-all">{command}</code>
+                  <CopyButton text={command} />
+                </div>
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                conduit lists the server&apos;s models and forwards chat requests to it. To change
+                the URL or key, remove this provider and add it again.
+              </p>
+            )}
             <Form method="post">
               <input type="hidden" name="id" value={id} />
               <Button type="submit" disabled={verifying}>
                 <CheckCircle2 />
-                {verifying ? "Verifying…" : "Verify login"}
+                {verifying
+                  ? command
+                    ? "Verifying…"
+                    : "Testing…"
+                  : command
+                    ? "Verify login"
+                    : "Test connection"}
               </Button>
             </Form>
           </section>

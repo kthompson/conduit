@@ -27,7 +27,11 @@ export function ProviderCard({
   // Priority only ranks logins of the same type, so a lone login has nothing to rank.
   const ranked = provider.priority > 1 || !provider.isLast;
   // The given name only tells logins of one type apart; a lone login is just the product.
-  const label = ranked ? provider.name : (PRODUCT[provider.type] ?? provider.name);
+  // An OpenAI-compatible server is always its own name: "Ollama" says more than the protocol.
+  const label =
+    ranked || provider.type === "openai"
+      ? provider.name
+      : (PRODUCT[provider.type] ?? provider.name);
   return (
     <Card className={provider.enabled ? "" : "opacity-70"}>
       <CardHeader>
