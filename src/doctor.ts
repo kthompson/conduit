@@ -4,8 +4,9 @@ import { fetchCodexModels } from "./providers/codex/models.ts";
 import { fetchCodexUsage } from "./providers/codex/usage.ts";
 import { fetchCopilotModels } from "./providers/copilot/models.ts";
 import { fetchCopilotUsage } from "./providers/copilot/usage.ts";
+import { fetchModels } from "./providers/openai/client.ts";
 import { ProviderRegistry } from "./providers/registry.ts";
-import { ProviderStore } from "./providers/store.ts";
+import { ProviderStore, type OpenAIEntry } from "./providers/store.ts";
 
 const ok = (msg: string) => process.stdout.write(`  ok    ${msg}\n`);
 const bad = (msg: string) => process.stdout.write(`  FAIL  ${msg}\n`);
@@ -35,6 +36,10 @@ export async function doctor(config: Config) {
   for (const login of copilotLogins) {
     process.stdout.write(`  Copilot login "${login.name}"\n`);
     await doctorCopilot(registry.copilotConfig(login));
+  }
+  for (const server of registry.store.enabled("openai") as OpenAIEntry[]) {
+    process.stdout.write(`  OpenAI-compatible server "${server.name}" (${server.baseUrl})\n`);
+    await doctorOpenAI(server);
   }
   process.exit();
 }
@@ -112,6 +117,17 @@ async function doctorCodex(config: CodexConfig) {
     ok(`models: ${list.map((m) => m.model).join(", ")}`);
   } catch (error) {
     bad(`could not list Codex models: ${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = 1;
+  }
+}
+
+async function doctorOpenAI(server: OpenAIEntry) {
+  try {
+    const list = await fetchModels({ baseUrl: server.baseUrl, apiKey: server.apiKey });
+    ok(`reachable; models: ${list.map((m) => m.id).join(", ") || "(none)"}`);
+  } catch (error) {
+    bad(`could not list models: ${error instanceof Error ? error.message : String(error)}`);
+    process.stdout.write("        Check the base URL (it usually ends in /v1) and the API key.\n");
     process.exitCode = 1;
   }
 }

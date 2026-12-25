@@ -23,7 +23,14 @@
 - [ ] Only if a client needs it: `/v1/messages` (Anthropic Messages) front end. Copilot also has
       an `anthropic` provider type, which would carry thinking and tool_use with full fidelity
 
+- [ ] OpenAI-compatible servers: edit a server's URL or key in place (today: remove and re-add)
+- [ ] OpenAI-compatible servers: `tool_choice` and sampling settings pass through untouched, so a
+      server that rejects one fails the turn rather than ignoring it
+
 ## Done
+
+- [x] OpenAI-compatible server provider (Ollama, LM Studio, vLLM, OpenRouter, ...), added by base
+      URL and API key, its models merged with the other providers' and failing over across servers
 
 - [x] GitHub Copilot provider (Copilot SDK), with models served by several providers merged
       and routed down an editable chain (Models page), failing over when one cannot answer

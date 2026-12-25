@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { parse } from "smol-toml";
 
-export type ProviderName = "claude" | "codex" | "copilot" | "mock";
+export type ProviderName = "claude" | "codex" | "copilot" | "openai" | "mock";
 export type ReasoningOutput = "reasoning_content" | "think_tags" | "none";
 
 export interface ServerConfig {
@@ -59,6 +59,21 @@ export interface CopilotConfig extends AgentConfig {
   toolSettleMs: number;
 }
 
+/**
+ * Settings for OpenAI-compatible servers (Ollama, LM Studio, vLLM, OpenRouter, ...). Each server is a
+ * login added in the web UI with its base URL and API key; these are the defaults they share.
+ */
+export interface OpenAIConfig {
+  /** Default effort when the request does not carry `reasoning_effort`. Unset sends none. */
+  effort: string | undefined;
+  /** Context window (tokens) advertised for models whose server does not report one. */
+  contextWindow: number | undefined;
+  /** How the model's thinking is surfaced in chat completion output. */
+  reasoning: ReasoningOutput;
+  /** Seconds to wait for the server to start answering a request. */
+  requestTimeoutSeconds: number;
+}
+
 export interface UiConfig {
   /** Serve the web UI at /ui. */
   enabled: boolean;
@@ -76,6 +91,7 @@ export interface Config {
   claude: ClaudeConfig;
   codex: CodexConfig;
   copilot: CopilotConfig;
+  openai: OpenAIConfig;
   /** File the config was read from, if any. */
   source: string | undefined;
 }
@@ -134,6 +150,12 @@ export function defaultConfig(): Config {
       reasoning: "reasoning_content",
       toolSettleMs: 150,
       env: {},
+    },
+    openai: {
+      effort: undefined,
+      contextWindow: undefined,
+      reasoning: "reasoning_content",
+      requestTimeoutSeconds: 300,
     },
     source: undefined,
   };
@@ -228,6 +250,19 @@ function applyToml(config: Config, raw: Record<string, unknown>, file: string): 
     c.toolSettleMs =
       num(copilot.tool_settle_ms, where("providers.copilot.tool_settle_ms")) ?? c.toolSettleMs;
   }
+
+  const openai = table(providers?.openai, where("providers.openai"));
+  if (openai) {
+    const c = config.openai;
+    const key = (name: string) => where(`providers.openai.${name}`);
+    c.effort = nonEmpty(str(openai.effort, key("effort")));
+    c.contextWindow = num(openai.context_window, key("context_window")) ?? c.contextWindow;
+    const reasoning = str(openai.reasoning, key("reasoning"));
+    if (reasoning !== undefined) c.reasoning = reasoningOutput(reasoning, key("reasoning"));
+    c.requestTimeoutSeconds =
+      num(openai.request_timeout_seconds, key("request_timeout_seconds")) ??
+      c.requestTimeoutSeconds;
+  }
 }
 
 /** The keys every agent provider table shares. */
@@ -250,24 +285,30 @@ function applyAgentToml(
   c.effort = nonEmpty(str(raw.effort, key("effort")));
   c.contextWindow = num(raw.context_window, key("context_window")) ?? c.contextWindow;
   const reasoning = str(raw.reasoning, key("reasoning"));
-  if (reasoning !== undefined) {
-    if (reasoning !== "reasoning_content" && reasoning !== "think_tags" && reasoning !== "none") {
-      throw new Error(`${key("reasoning")}: expected reasoning_content, think_tags or none`);
-    }
-    c.reasoning = reasoning;
-  }
+  if (reasoning !== undefined) c.reasoning = reasoningOutput(reasoning, key("reasoning"));
   const env = table(raw.env, key("env"));
   if (env) {
     for (const [k, v] of Object.entries(env)) c.env[k] = String(v);
   }
 }
 
+function reasoningOutput(value: string, where: string): ReasoningOutput {
+  if (value === "reasoning_content" || value === "think_tags" || value === "none") return value;
+  throw new Error(`${where}: expected reasoning_content, think_tags or none`);
+}
+
 function providerName(value: string, where: string): ProviderName {
-  if (value === "claude" || value === "codex" || value === "copilot" || value === "mock") {
+  if (
+    value === "claude" ||
+    value === "codex" ||
+    value === "copilot" ||
+    value === "openai" ||
+    value === "mock"
+  ) {
     return value;
   }
   throw new Error(
-    `${where}: unknown provider "${value}" (expected claude, codex, copilot or mock)`,
+    `${where}: unknown provider "${value}" (expected claude, codex, copilot, openai or mock)`,
   );
 }
 

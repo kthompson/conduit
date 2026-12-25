@@ -17,10 +17,10 @@ import { copilotModels, defaultCopilotDb, setupCopilot } from "./setup-copilot.t
 const HELP = `conduit — an OpenAI-compatible endpoint for agent subscriptions
 
 Usage:
-  conduit serve    [options]   Serve /v1/chat/completions   backed by Claude Code, Codex and Copilot
+  conduit serve    [options]   Serve /v1/chat/completions   backed by Claude Code, Codex, Copilot and OpenAI-compatible servers
   conduit capture  [options]   Serve the mock model and record every exchange
   conduit models   [options]   List the models your logins can use
-  conduit doctor   [options]   Check that Claude Code and your Codex and Copilot logins are installed and logged in
+  conduit doctor   [options]   Check that Claude Code, your Codex and Copilot logins and your servers are reachable
   conduit setup copilot [--write] [--no-efforts] [--no-probe] [--db <file>]
                                Register conduit's models in GitHub Copilot Desktop (dry run without --write)
   conduit init                 Write an example config to ${userConfigPath}
@@ -29,7 +29,7 @@ Options:
   -c, --config <file>      Config file (default: ./conduit.toml, then ${userConfigPath})
   -p, --port <n>           Port to listen on
   -H, --host <addr>        Address to bind
-      --provider <name>    Default provider: claude, codex, copilot or mock (capture defaults to mock)
+      --provider <name>    Default provider: claude, codex, copilot, openai or mock (capture defaults to mock)
                            Models are routed to the provider that owns them; this only decides
                            where unrecognized model ids go.
       --capture [dir]      Record requests, responses and upstream events as JSON

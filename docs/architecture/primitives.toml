@@ -25,6 +25,10 @@ id = "copilot"
 name = "Copilot provider"
 
 [[groups]]
+id = "openai"
+name = "OpenAI-compatible provider"
+
+[[groups]]
 id = "tooling"
 name = "Tooling"
 
@@ -133,7 +137,7 @@ id = "history-seed"
 name = "History seeding"
 group = "claude"
 summary = "Replays earlier history into a fresh process as real turns."
-code = ["src/providers/claude/seed.ts"]
+code = ["src/providers/claude/seed.ts", "src/providers/openai/client.ts"]
 docs = ["README.md#how-conversations-map-onto-live-sessions"]
 
 [[primitives]]
@@ -226,6 +230,30 @@ name = "Copilot usage"
 group = "copilot"
 summary = "Account and premium-request quota read from the Copilot account."
 code = ["src/providers/copilot/usage.ts"]
+docs = ["README.md#providers-and-the-web-ui"]
+
+[[primitives]]
+id = "openai-provider"
+name = "OpenAI-compatible provider"
+group = "openai"
+summary = "Lists and merges servers' models by canonical id and fails a turn over across the servers listing it."
+code = ["src/providers/openai/provider.ts"]
+docs = ["README.md#openai-compatible-servers"]
+
+[[primitives]]
+id = "openai-client"
+name = "OpenAI-compatible client"
+group = "openai"
+summary = "Forwards a chat request to a server and translates its SSE stream into turn events."
+code = ["src/providers/openai/client.ts"]
+docs = ["README.md#openai-compatible-servers"]
+
+[[primitives]]
+id = "openai-usage"
+name = "OpenAI-compatible usage"
+group = "openai"
+summary = "Reports a server as connected when it answers /models with its key."
+code = ["src/providers/openai/usage.ts"]
 docs = ["README.md#providers-and-the-web-ui"]
 
 [[primitives]]
@@ -368,5 +396,9 @@ docs = ["README.md#models-and-effort"]
 [[invariants]]
 id = "login-type-isolation"
 summary = "Failover only moves between logins of the same provider type."
-code = ["src/providers/registry.ts", "src/providers/conversationProvider.ts"]
+code = [
+  "src/providers/registry.ts",
+  "src/providers/conversationProvider.ts",
+  "src/providers/openai/provider.ts",
+]
 docs = ["README.md#providers-and-the-web-ui"]

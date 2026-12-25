@@ -1,7 +1,7 @@
 # conduit configuration.
 # Looked up in order: --config, $CONDUIT_CONFIG, ./conduit.toml, ~/.config/conduit/config.toml
 
-# Where model ids that no provider recognizes go: "claude", "codex", "copilot" or "mock".
+# Where model ids that no provider recognizes go: "claude", "codex", "copilot", "openai" or "mock".
 # Known ids (claude-*, opus/sonnet/haiku, gpt-*, o<N>) always go to the provider that owns them.
 default_provider = "claude"
 
@@ -106,3 +106,17 @@ tool_settle_ms = 150
 # Extra environment for Copilot. COPILOT_PROVIDER_*, COPILOT_MODEL and COPILOT_OFFLINE are always removed.
 # [providers.copilot.env]
 # COPILOT_HOME = "~/.copilot"
+
+[providers.openai]
+# Settings shared by every OpenAI-compatible server (Ollama, LM Studio, vLLM, llama.cpp, OpenRouter, ...).
+# Add the servers themselves in the web UI (Providers, Add provider, type OpenAI-compatible server)
+# with a base URL such as http://localhost:11434/v1 and an optional API key. Their models are listed
+# from the server's /models and merged with the same models from other providers.
+# Default effort when the request has no reasoning_effort. Unset sends none.
+# effort = "medium"
+# Context window (tokens) reported in /v1/models for a model the server lists no limit for.
+# context_window = 32768
+# How thinking is returned: "reasoning_content" (delta field), "think_tags" (<think> in content), or "none".
+reasoning = "reasoning_content"
+# Seconds to wait for a server to start answering (a local model may need to load first).
+request_timeout_seconds = 300

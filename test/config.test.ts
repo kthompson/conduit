@@ -87,5 +87,12 @@ max_sessions = 6
 
 test("a bad value names the key it came from", () => {
   assert.throws(() => load(`[providers.codex]\nreasoning = "loud"`), /providers\.codex\.reasoning/);
-  assert.throws(() => load(`default_provider = "grok"`), /expected claude, codex, copilot or mock/);
+  assert.throws(
+    () => load(`default_provider = "grok"`),
+    /expected claude, codex, copilot, openai or mock/,
+  );
+  assert.throws(
+    () => load(`[providers.openai]\nreasoning = "loud"`),
+    /providers\.openai\.reasoning/,
+  );
 });

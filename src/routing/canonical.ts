@@ -23,7 +23,7 @@ export function nativeProvider(key: string): ProviderName | undefined {
 }
 
 /** The order providers are tried in until a model has its own chain: its native provider, then the rest. */
-const FALLBACK_ORDER: readonly ProviderName[] = ["claude", "codex", "copilot", "mock"];
+const FALLBACK_ORDER: readonly ProviderName[] = ["claude", "codex", "copilot", "openai", "mock"];
 
 export function defaultChain(key: string, serving: readonly ProviderName[]): ProviderName[] {
   const native = nativeProvider(key);
