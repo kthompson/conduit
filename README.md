@@ -3,13 +3,15 @@
 An OpenAI-compatible endpoint backed by your agent subscriptions. Point a harness you like
 (GitHub Copilot, or anything that speaks Chat Completions) at conduit, and Claude answers
 through your Claude Code login and, if you turn them on, GPT models answer through your Codex
-(ChatGPT) login and any model your GitHub Copilot plan includes answers through your Copilot
-login. Each request goes to the provider that owns the model it names.
+(ChatGPT) login, any model your GitHub Copilot plan includes answers through your Copilot
+login, and any OpenAI-compatible server you add (Ollama, LM Studio, vLLM, OpenRouter, ...) serves
+its own models. Each request goes to the provider that owns the model it names.
 
 ```
                                    ┌──Agent SDK────▶ Claude Code (your login) ──▶ Claude
 harness ──/v1/chat/completions──▶ conduit ──app-server──▶ Codex (your login) ───────▶ GPT
-   ▲                               └──Copilot SDK──▶ GitHub Copilot (your login) ──▶ Claude, GPT, ...
+   ▲                               ├──Copilot SDK──▶ GitHub Copilot (your login) ──▶ Claude, GPT, ...
+   │                               └──HTTP─────────▶ OpenAI-compatible server ────▶ its models
    └──────── tool_calls / results ◀───┘
 ```
 
@@ -28,6 +30,9 @@ every tool call goes back to the harness as an ordinary `tool_calls` response fo
   Copilot (the Copilot SDK). `/v1/models` lists all of them. A model several providers serve is
   listed once and fails over down an editable chain of them. They share the same session
   handling, failover between logins and usage tracking.
+- **Any OpenAI-compatible server.** Add Ollama, LM Studio, vLLM, llama.cpp, OpenRouter or any
+  other server that speaks Chat Completions by base URL and API key. Its models merge with the
+  same models from the other providers and fail over like them.
 - **Harness tools, not Claude's.** Claude Code's built-in tools are disabled. The harness's
   tools reach Claude over an in-process MCP server and come back as standard `tool_calls`.
 - **Warm sessions.** One live agent process per conversation, so tool round trips and
@@ -127,8 +132,10 @@ provider it started on. Your existing Claude login is always there as "Default l
 Codex logins exist once you add them: pick type Codex, and enter `~/.codex` as the config
 directory to reuse the login you already have. Codex needs no restart and no config; its models
 appear in `/v1/models` as soon as a Codex login is added. Copilot works the same way: pick type
-GitHub Copilot, and enter `~/.copilot` to reuse the login you already have. A login never stands
-in for one of another type.
+GitHub Copilot, and enter `~/.copilot` to reuse the login you already have. An OpenAI-compatible
+server is added the same way with its base URL and API key instead of a config directory (see
+[OpenAI-compatible servers](#openai-compatible-servers)). A login never stands in for one of
+another type.
 
 ```bash
 node src/cli.ts serve         # UI at http://127.0.0.1:4100/ui/
@@ -151,7 +158,8 @@ header switches to light or system.
 ## Models and effort
 
 - `/v1/models` lists what your logins offer, asked live from Claude Code, from Codex's
-  `model/list` and from Copilot's model list. If one provider cannot answer, the others are still listed.
+  `model/list`, from Copilot's model list and from each OpenAI-compatible server's `/models`. If one
+  provider cannot answer, the others are still listed.
 - A request goes to the provider that owns its model id: `claude-*` ids and the aliases
   `opus`, `sonnet`, `haiku` and `fable` to Claude; `gpt-*`, `o<N>` and `codex*` ids (and any id
   Codex listed) to Codex; `mock` to the mock model. Anything else goes to `default_provider`.
@@ -176,8 +184,8 @@ conduit treats each model as one thing served by a chain of providers.
   model once, under the id its first provider gives it by default. For names that do not match,
   add an alias on the Models page.
 - **A chain per model.** Until you change it, a model tries its own provider first (Claude Code for
-  `claude-*`, Codex for `gpt-*`, `o<N>` and `codex*`) and then the rest, Copilot last. A model only
-  one provider lists has a chain of one.
+  `claude-*`, Codex for `gpt-*`, `o<N>` and `codex*`) and then the rest: Copilot, then
+  OpenAI-compatible servers. A model only one provider lists has a chain of one.
 - **Failover.** A request goes to the first provider in the chain. If it answers with an error
   before anything has streamed (rate limited, logged out, no login, cannot start) the next
   provider takes over with its own spelling of the model. If every provider fails, the error
@@ -266,6 +274,37 @@ lists, next to the same models from Claude Code and Codex:
 - Parts of the SDK's surface are marked experimental. conduit was built against
   `@github/copilot-sdk` 1.0.34.
 
+## OpenAI-compatible servers
+
+Any server that speaks the OpenAI Chat Completions API can be a provider: Ollama, LM Studio, vLLM,
+llama.cpp's `llama-server`, OpenRouter, or a hosted API. Add one in the web UI (Providers, Add
+provider, type OpenAI-compatible server) with a name, a base URL and an optional API key. Until you
+add one it costs nothing.
+
+- The base URL is the API root that `/models` and `/chat/completions` hang off, usually ending in
+  `/v1` (`http://localhost:11434/v1` for Ollama, `http://localhost:1234/v1` for LM Studio,
+  `https://openrouter.ai/api/v1`). The API key, if any, is sent as a bearer token and kept in
+  `providers.json` (mode 0600). **Test connection** lists the server's models.
+- Models come from the server's `/models`, with the context window and output cap read from
+  whichever field the server reports (`context_length`, `max_model_len`, `top_provider`, ...).
+  They are listed without any `vendor/` prefix and merge by the same normalized id as every other
+  provider's, so OpenRouter's `anthropic/claude-sonnet-5.5` joins Claude Code's `claude-sonnet-5-5`
+  in one chain, and a model two servers list is listed once. Requests may still use the server's
+  full id, which is what conduit forwards. For names that do not match, add an alias on the Models page.
+- Each turn is one request, forwarded as is: the harness's tools, `tool_choice`, sampling settings
+  and history pass straight through, and the stream comes straight back, thinking included
+  (`reasoning_content` or `reasoning`). There is no process and no session to keep warm. conduit
+  always streams from the server and asks for usage, keeps only the standard message fields, and
+  does not send thinking back.
+- A model several servers list is tried on each in priority order. A `429` marks that server rate
+  limited (for `retry-after` when the server says), a `401` or `403` marks it as failing
+  authentication, and any error before something streamed moves on to the next server and then
+  down the model's chain.
+- An effort the server lists as unsupported is dropped. A server that refuses `reasoning_effort`
+  with a `400` (Ollama, for a model that does not think) is asked again without it.
+- These servers are billed however the server bills the key; none of the subscription
+  containment above applies, because they are plain models with no tools of their own.
+
 ## Config
 
 TOML, looked up at `--config`, then `$CONDUIT_CONFIG`, then `./conduit.toml`, then
@@ -274,8 +313,9 @@ By default Claude runs isolated (`setting_sources = []`), so your CLAUDE.md, hoo
 plugins and MCP servers stay out of the model. `ANTHROPIC_API_KEY` is removed from Claude
 Code's environment so usage goes to the subscription. `[providers.claude]` and
 `[providers.codex]` and `[providers.copilot]` share the same keys for session limits, effort,
-context window and reasoning output; Codex and Copilot add `tool_settle_ms`. Logins themselves
-are managed in the web UI.
+context window and reasoning output; Codex and Copilot add `tool_settle_ms`. `[providers.openai]`
+has only `effort`, `context_window`, `reasoning` and `request_timeout_seconds`, since there is no
+process. Logins and servers themselves are managed in the web UI.
 
 ## Development
 

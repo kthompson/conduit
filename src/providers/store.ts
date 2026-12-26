@@ -34,15 +34,35 @@ const copilotEntry = z.object({
   configDir: z.string().min(1).optional(),
 });
 
+/**
+ * An OpenAI-compatible server (Ollama, LM Studio, vLLM, OpenRouter, ...). There is nothing on disk to
+ * log in with: `baseUrl` is the API root that `/models` and `/chat/completions` hang off.
+ */
+const openaiEntry = z.object({
+  ...base,
+  type: z.literal("openai"),
+  baseUrl: z.url({ protocol: /^https?$/, error: "Enter an http(s) URL" }),
+  apiKey: z.string().min(1).optional(),
+  /** Never set; present so every entry can be asked for its login directory. */
+  configDir: z.undefined().optional(),
+});
+
 /** Add further provider types (grok, ...) to this union. */
 export const providerEntrySchema = z.discriminatedUnion("type", [
   claudeEntry,
   codexEntry,
   copilotEntry,
+  openaiEntry,
 ]);
 export type ProviderEntry = z.infer<typeof providerEntrySchema>;
 export type ProviderType = ProviderEntry["type"];
-export const providerTypes: ProviderType[] = ["claude", "codex", "copilot"];
+export type OpenAIEntry = Extract<ProviderEntry, { type: "openai" }>;
+export const providerTypes: ProviderType[] = ["claude", "codex", "copilot", "openai"];
+
+/** `https://host/v1/` and `https://host/v1` are the same server. */
+export function normalizeBaseUrl(url: string): string {
+  return url.trim().replace(/\/+$/, "");
+}
 
 const fileSchema = z.object({
   version: z.literal(1),
@@ -52,9 +72,9 @@ const fileSchema = z.object({
 
 /** A new or renamed provider clashes with an existing one. */
 export class ProviderConflictError extends Error {
-  readonly field: "name" | "configDir";
+  readonly field: "name" | "configDir" | "baseUrl";
 
-  constructor(field: "name" | "configDir", message: string) {
+  constructor(field: "name" | "configDir" | "baseUrl", message: string) {
     super(message);
     this.field = field;
   }
@@ -65,6 +85,10 @@ export interface NewProvider {
   name: string;
   /** Directory holding this login (CLAUDE_CONFIG_DIR, CODEX_HOME or COPILOT_HOME). Defaults to <config>/conduit/accounts/<slug>. */
   configDir?: string | undefined;
+  /** An OpenAI-compatible server's API root, such as http://localhost:11434/v1. Required for `openai`. */
+  baseUrl?: string | undefined;
+  /** Sent as a bearer token to an OpenAI-compatible server. */
+  apiKey?: string | undefined;
 }
 
 export const defaultStorePath = path.join(stateDir, "providers.json");
@@ -117,6 +141,7 @@ export class ProviderStore {
       throw new ProviderConflictError("name", `A provider named "${name}" already exists`);
     }
     const id = this.uniqueId(name);
+    if (input.type === "openai") return this.addServer(id, name, input);
     const given = input.configDir?.trim();
     const configDir = path.resolve(
       expandHome(given !== undefined && given.length > 0 ? given : defaultConfigDir(name)),
@@ -135,6 +160,34 @@ export class ProviderStore {
     this.entries.push(entry);
     this.save();
     return entry;
+  }
+
+  private addServer(id: string, name: string, input: NewProvider): ProviderEntry {
+    const baseUrl = normalizeBaseUrl(input.baseUrl ?? "");
+    const key = input.apiKey?.trim();
+    const apiKey = key === "" ? undefined : key;
+    if (
+      this.entries.some((e) => e.type === "openai" && e.baseUrl === baseUrl && e.apiKey === apiKey)
+    ) {
+      throw new ProviderConflictError(
+        "baseUrl",
+        `Another provider already uses ${baseUrl} with the same key`,
+      );
+    }
+    const parsed = providerEntrySchema.safeParse({
+      id,
+      type: "openai",
+      name,
+      enabled: true,
+      baseUrl,
+      ...(apiKey === undefined ? {} : { apiKey }),
+    });
+    if (!parsed.success) {
+      throw new ProviderConflictError("baseUrl", parsed.error.issues[0]?.message ?? "Invalid URL");
+    }
+    this.entries.push(parsed.data);
+    this.save();
+    return parsed.data;
   }
 
   update(id: string, patch: { name?: string; enabled?: boolean }): ProviderEntry {

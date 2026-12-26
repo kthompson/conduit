@@ -3,7 +3,9 @@
 A provider lets conduit serve another agent's models behind `/v1/chat/completions`. Claude
 (`src/providers/claude/`), Codex (`src/providers/codex/`) and GitHub Copilot
 (`src/providers/copilot/`) are the worked examples. This guide walks through what a new one
-(Grok, ...) has to supply and what it gets for free.
+(Grok, ...) has to supply and what it gets for free. A provider that is a plain stateless model API
+needs none of the session machinery: `src/providers/openai/` implements `Provider` directly and
+forwards each turn as one HTTP request.
 
 ## The shape of it
 
