@@ -14,6 +14,8 @@ interface Script {
   error?: { message: string; failure?: TurnFailure };
   /** Claims the conversation as already live here. */
   holds?: boolean;
+  /** Every login is spent, so the provider asks to go last. */
+  unavailable?: boolean;
 }
 
 /** A provider that lists `models`, and answers with its name and the model id it was given. */
@@ -25,6 +27,7 @@ function fake(name: ProviderName, models: ModelEntry[], script: Script = {}) {
     owns: (model) => models.some((m) => m.id === model),
     listModels: () => Promise.resolve(models),
     continues: () => script.holds === true,
+    unavailable: () => script.unavailable === true,
     async *turn(input) {
       calls.push(input.upstreamModel);
       if (script.error) {
@@ -63,7 +66,7 @@ const text = (events: TurnEvent[]) =>
 function setup(scripts: Partial<Record<ProviderName, Script>> = {}) {
   const claude = fake(
     "claude",
-    [entry("claude-sonnet-5-5", { displayName: "Sonnet 5.5" })],
+    [entry("claude-sonnet-5-5", { displayName: "Sonnet 5.5", contextWindow: 1_000_000 })],
     scripts.claude,
   );
   const codex = fake("codex", [entry("gpt-6-sol")], scripts.codex);
@@ -93,14 +96,69 @@ test("spellings of one model merge, led by its native provider", async () => {
   assert.equal(catalog.length, 3);
 });
 
-test("/v1/models lists a merged model once, with the limits of the provider that serves it", async () => {
-  const { router, routes } = setup();
-  const find = async () => (await router.listModels()).find((m) => m.id === "claude-sonnet-5-5");
-  assert.equal((await find())?.contextWindow, 100_000);
-  routes.setChain("claude-sonnet-5-5", ["copilot", "claude"]);
-  // The id clients see stays put; the limits follow the new first provider.
-  assert.equal((await find())?.contextWindow, 1_000_000);
-  assert.equal((await router.listModels()).filter((m) => m.id.includes("sonnet")).length, 1);
+test("/v1/models lists a merged model once, with the smallest window in its chain", async () => {
+  const claude = fake("claude", [entry("claude-sonnet-5-5", { contextWindow: 1_000_000 })]);
+  const copilot = fake("copilot", [entry("claude-sonnet-5.5", { contextWindow: 936_000 })]);
+  const router = new ModelRouter(
+    { claude: claude.provider, copilot: copilot.provider },
+    new RouteStore(),
+    "claude",
+  );
+  assert.deepEqual(
+    (await router.listModels()).map((m) => [m.id, m.contextWindow]),
+    [["claude-sonnet-5-5", 936_000]],
+  );
+});
+
+test("each context tier is its own model, named for it, served by those that can hold it", async () => {
+  const claude = fake("claude", [
+    entry("claude-sonnet-5-5", { displayName: "Sonnet 5.5", contextWindow: 1_000_000 }),
+  ]);
+  const copilot = fake("copilot", [
+    entry("claude-sonnet-5.5", { contextWindow: 200_000, longContextWindow: 936_000 }),
+  ]);
+  const router = new ModelRouter(
+    { claude: claude.provider, copilot: copilot.provider },
+    new RouteStore(),
+    "claude",
+  );
+  assert.deepEqual(
+    (await router.listModels()).map((m) => [m.id, m.displayName, m.contextWindow]),
+    [
+      ["claude-sonnet-5-5", "Sonnet 5.5 (200K)", 200_000],
+      ["claude-sonnet-5-5[1m]", "Sonnet 5.5 (1M)", 936_000],
+    ],
+  );
+  const tiers = async (model: string) =>
+    (await router.candidates(model)).map((c) => [c.name, c.upstream, c.longContext === true]);
+  assert.deepEqual(await tiers("claude-sonnet-5-5"), [
+    ["claude", "claude-sonnet-5-5", false],
+    ["copilot", "claude-sonnet-5.5", false],
+  ]);
+  assert.deepEqual(await tiers("claude-sonnet-5-5[1m]"), [
+    ["claude", "claude-sonnet-5-5[1m]", false],
+    ["copilot", "claude-sonnet-5.5", true],
+  ]);
+});
+
+test("a provider too small for a tier is left out of it", async () => {
+  const claude = fake("claude", [entry("claude-sonnet-5-5", { contextWindow: 1_000_000 })]);
+  const copilot = fake("copilot", [entry("claude-sonnet-5.5", { contextWindow: 200_000 })]);
+  const router = new ModelRouter(
+    { claude: claude.provider, copilot: copilot.provider },
+    new RouteStore(),
+    "claude",
+  );
+  assert.deepEqual(
+    (await router.candidates("claude-sonnet-5-5[1m]")).map((c) => c.name),
+    ["claude"],
+  );
+});
+
+test("a model is named the same whichever provider lists it", async () => {
+  const copilot = fake("copilot", [entry("claude-opus-5.6", { displayName: "Claude Opus 5.6" })]);
+  const router = new ModelRouter({ copilot: copilot.provider }, new RouteStore(), "copilot");
+  assert.equal((await router.listModels())[0]?.displayName, "Opus 5.6");
 });
 
 test("each provider is called by its own spelling of the model", async () => {
@@ -189,6 +247,15 @@ test("a client that has gone away does not trigger another provider", async () =
   aborter.abort();
   await run(router, "claude-sonnet-5-5", aborter.signal);
   assert.equal(copilot.calls.length, 0);
+});
+
+test("a provider with every login spent is tried last, without being skipped", async () => {
+  const spent = setup({ claude: { unavailable: true } });
+  assert.equal(text(await run(spent.router, "claude-sonnet-5-5")), "copilot:claude-sonnet-5.5");
+  assert.equal(spent.claude.calls.length, 0);
+
+  const both = setup({ claude: { unavailable: true }, copilot: { error: { message: "down" } } });
+  assert.equal(text(await run(both.router, "claude-sonnet-5-5")), "claude:claude-sonnet-5-5");
 });
 
 test("a conversation live on a later provider goes back to it first", async () => {

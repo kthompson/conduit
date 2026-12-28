@@ -183,6 +183,8 @@ conduit treats each model as one thing served by a chain of providers.
   provider takes over with its own spelling of the model. If every provider fails, the error
   names each. Logins of one type still fail over among themselves first. Once the response has
   started there is no going back.
+- **Spent logins go last.** A provider with no ready login (a plan window or extra-usage budget at
+  100%, rate limited or logged out) is tried only after the others in the chain have failed.
 - **Conversations stay put.** A conversation already running on one provider, including one waiting
   for tool results, continues there whatever the chain says.
 - **Models page.** `/ui/models` shows every model with its chain: reorder it, drop a provider, add
@@ -258,6 +260,10 @@ lists, next to the same models from Claude Code and Codex:
 - Plan usage comes from the account quota; only buckets with a limit (premium requests) get a
   meter. A `rate_limit` or `quota` error marks that login rate limited, and an authentication
   error marks it logged out; the next Copilot login takes over.
+- A model with several context sizes is listed once per size, named for it (`Sonnet 5.5 (200K)`,
+  `Sonnet 5.5 (1M)` with the id suffix `[1m]`). Only providers that can hold that size serve it,
+  and Copilot is put on its long context tier for the larger one, which can cost more per token.
+  Sizes within 10% of each other count as one.
 - Each model's context window, output cap and reasoning efforts come straight from Copilot's
   model list, so `conduit setup copilot` needs no probing for them. Copilot's own `auto` router
   is not listed.

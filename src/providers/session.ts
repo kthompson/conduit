@@ -24,6 +24,7 @@ export interface SessionIdentity {
 
 /** Everything a session is created with, whichever agent it runs. */
 export interface SessionSpec extends SessionIdentity {
+  longContext?: boolean | undefined;
   effort: string | undefined;
   system: string;
   tools: FunctionTool[];

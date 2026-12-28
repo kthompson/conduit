@@ -8,6 +8,10 @@ import { defaultRoutesPath, RouteStore } from "./store.ts";
 const CATALOG_TTL_MS = 30_000;
 /** A provider that cannot list its models in this long is left out of the catalog for now. */
 const LIST_TIMEOUT_MS = 10_000;
+/** Windows this close to each other count as one tier. */
+const TIER_TOLERANCE = 0.9;
+/** The suffix Claude Code itself takes to mean the 1M window. */
+const LARGE_SUFFIX = "[1m]";
 
 type Providers = Partial<Record<ProviderName, Provider>>;
 
@@ -16,6 +20,7 @@ export interface Candidate {
   name: ProviderName;
   provider: Provider;
   upstream: string;
+  longContext?: boolean;
 }
 
 /** A model as the providers list it, merged across the providers that serve it. */
@@ -26,7 +31,12 @@ export interface CatalogEntry {
   id: string;
   displayName: string | undefined;
   /** Every provider that serves the model, with its own listing. */
-  served: Array<{ name: ProviderName; provider: Provider; entry: ModelEntry }>;
+  served: Array<{
+    name: ProviderName;
+    provider: Provider;
+    entry: ModelEntry;
+    longContext?: boolean;
+  }>;
   /** The providers tried, in order: the custom chain if there is one, else the default. */
   chain: ProviderName[];
   custom: boolean;
@@ -67,12 +77,71 @@ export class ModelRouter {
         const list = served.get(key) ?? [];
         // A provider that lists two spellings of one model is counted once.
         if (!list.some((s) => s.name === listing.name)) {
-          list.push({ name: listing.name, provider: listing.provider, entry });
+          list.push({ name: listing.name, provider: listing.provider, entry: shortName(entry) });
         }
         served.set(key, list);
       }
     }
-    return [...served].map(([key, list]) => this.entryFor(key, list));
+    return [...served].flatMap(([key, list]) => this.tiersOf(this.entryFor(key, list)));
+  }
+
+  /**
+   * Splits a model into one entry per context tier, so a client chooses how large a window it
+   * wants and only providers that can hold it are in that entry's chain. The smallest tier keeps
+   * the model's own id; larger ones are suffixed with their size.
+   */
+  private tiersOf(model: CatalogEntry): CatalogEntry[] {
+    const options = model.served.flatMap((s) => {
+      const window = s.entry.contextWindow ?? s.provider.settings.contextWindow;
+      const long = s.entry.longContextWindow;
+      return [
+        { ...s, window, longContext: false },
+        ...(long === undefined ? [] : [{ ...s, window: long, longContext: true }]),
+      ];
+    });
+    const windows = options
+      .filter((o) => model.chain.includes(o.name))
+      .flatMap((o) => (o.window === undefined ? [] : [o.window]))
+      .toSorted((a, b) => a - b);
+    const tiers: Array<{ floor: number; top: number }> = [];
+    for (const window of windows) {
+      const last = tiers.at(-1);
+      if (last && window * TIER_TOLERANCE <= last.floor) last.top = window;
+      else tiers.push({ floor: window, top: window });
+    }
+    if (tiers.length === 0) return [model];
+
+    return tiers.map((tier, i) => {
+      const size = sizeLabel(tier.top);
+      const suffix = i === 0 ? "" : `[${size.toLowerCase()}]`;
+      const key = `${model.key}${suffix}`;
+      const displayName =
+        tiers.length === 1 ? model.displayName : `${model.displayName ?? model.id} (${size})`;
+      const served = model.served.flatMap((s) => {
+        const pick = options.find(
+          (o) => o.name === s.name && (o.window === undefined || o.window >= tier.floor),
+        );
+        if (!pick) return [];
+        const id =
+          s.name === "claude" && suffix === LARGE_SUFFIX ? `${s.entry.id}${suffix}` : s.entry.id;
+        const { longContextWindow: _, ...rest } = s.entry;
+        const entry: ModelEntry = { ...rest, id };
+        if (displayName !== undefined) entry.displayName = displayName;
+        if (pick.window !== undefined) entry.contextWindow = pick.window;
+        if (pick.longContext && pick.window !== undefined) entry.maxPromptTokens = pick.window;
+        return [{ name: s.name, provider: s.provider, entry, longContext: pick.longContext }];
+      });
+      const eligible = (name: ProviderName) => served.some((s) => s.name === name);
+      const own = this.routes.chain(key)?.filter(eligible);
+      return {
+        key,
+        id: `${model.id}${suffix}`,
+        displayName,
+        served,
+        chain: own && own.length > 0 ? own : model.chain.filter(eligible),
+        custom: model.custom || (own !== undefined && own.length > 0),
+      };
+    });
   }
 
   /** The `/v1/models` view: one entry per model, with the limits of the provider that will serve it. */
@@ -81,8 +150,26 @@ export class ModelRouter {
       const lead = model.served.find((s) => s.name === model.chain[0]) ?? model.served[0];
       if (!lead) return { id: model.id, ownedBy: "conduit" };
       const out: ModelEntry = Object.assign({}, lead.entry, { id: model.id });
-      const contextWindow = lead.entry.contextWindow ?? lead.provider.settings.contextWindow;
-      if (contextWindow !== undefined) out.contextWindow = contextWindow;
+      // A request may fail over down the chain, so clients must fit the smallest window in it.
+      const chain = model.chain.flatMap((name) => {
+        const s = model.served.find((x) => x.name === name);
+        return s ? [s] : [];
+      });
+      const windows = chain.flatMap((s) => {
+        const w = s.entry.contextWindow ?? s.provider.settings.contextWindow;
+        return w === undefined ? [] : [w];
+      });
+      if (windows.length > 0) out.contextWindow = Math.min(...windows);
+      if (chain.some((s) => s.entry.maxPromptTokens !== undefined)) {
+        const budgets = chain.flatMap((s) => {
+          const window = s.entry.contextWindow ?? s.provider.settings.contextWindow;
+          const budget =
+            s.entry.maxPromptTokens ??
+            (window === undefined ? undefined : window - (s.entry.maxOutputTokens ?? 0));
+          return budget === undefined ? [] : [budget];
+        });
+        out.maxPromptTokens = Math.min(...budgets);
+      }
       return out;
     });
   }
@@ -94,7 +181,10 @@ export class ModelRouter {
     if (entry) {
       return entry.chain.flatMap((name) => {
         const s = entry.served.find((x) => x.name === name);
-        return s ? [{ name, provider: s.provider, upstream: s.entry.id }] : [];
+        if (!s) return [];
+        const candidate: Candidate = { name, provider: s.provider, upstream: s.entry.id };
+        if (s.longContext) candidate.longContext = true;
+        return [candidate];
       });
     }
     // Not listed anywhere (an alias such as `opus`, or a provider that could not list): ask who claims it.
@@ -123,13 +213,23 @@ export class ModelRouter {
     candidates: Candidate[],
     input: Omit<TurnInput, "upstreamModel">,
   ): AsyncIterable<TurnEvent> {
+    const inputFor = (c: Candidate): TurnInput => ({
+      ...input,
+      upstreamModel: c.upstream,
+      longContext: c.longContext === true,
+    });
+    const holding = (c: Candidate) => c.provider.continues?.(inputFor(c)) ?? false;
+    const live = candidates.filter(holding);
+    const rest = candidates.filter((c) => !holding(c));
+    // A provider whose logins are all spent goes last: it is still tried, but only once the others fail.
     const ordered = [
-      ...candidates.filter((c) => c.provider.continues?.({ ...input, upstreamModel: c.upstream })),
-      ...candidates.filter((c) => !c.provider.continues?.({ ...input, upstreamModel: c.upstream })),
+      ...live,
+      ...rest.filter((c) => !c.provider.unavailable?.()),
+      ...rest.filter((c) => c.provider.unavailable?.()),
     ];
     const failures: string[] = [];
     for (const [i, candidate] of ordered.entries()) {
-      const stream = candidate.provider.turn({ ...input, upstreamModel: candidate.upstream });
+      const stream = candidate.provider.turn(inputFor(candidate));
       const events = stream[Symbol.asyncIterator]();
       let current = await events.next();
       const first = current.done ? undefined : current.value;
@@ -216,6 +316,20 @@ export class ModelRouter {
     this.listings = { at: Date.now(), value };
     return value;
   }
+}
+
+/** Copilot says "Claude Sonnet 5.5" where Claude Code says "Sonnet 5.5"; every listing uses the latter. */
+function shortName(entry: ModelEntry): ModelEntry {
+  return entry.displayName?.startsWith("Claude ")
+    ? { ...entry, displayName: entry.displayName.slice("Claude ".length) }
+    : entry;
+}
+
+/** `200000` as `200K`, `1000000` as `1M`. */
+function sizeLabel(tokens: number): string {
+  return tokens >= 1_000_000
+    ? `${Math.round(tokens / 100_000) / 10}M`
+    : `${Math.round(tokens / 1000)}K`;
 }
 
 /** The router a running server uses: chains and aliases persisted in `models.json`, shared with the web UI. */

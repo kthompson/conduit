@@ -55,6 +55,7 @@ export function buildSessionConfig(
   const system = spec.system.trim().length > 0 ? spec.system : DEFAULT_SYSTEM_PROMPT;
   return {
     model: spec.model,
+    ...(spec.longContext ? { contextTier: "long_context" as const } : {}),
     ...(spec.effort === undefined ? {} : { reasoningEffort: spec.effort }),
     streaming: true,
     workingDirectory: config.cwd,

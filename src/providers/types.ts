@@ -23,6 +23,8 @@ export interface TurnInput {
   /** Model id after config routing; what the provider should run. */
   upstreamModel: string;
   effort: string | undefined;
+  /** Run on the provider's long context tier, for providers that have one. */
+  longContext?: boolean;
   /** Aborted when the client disconnects. */
   signal: AbortSignal;
   trace: Trace;
@@ -34,6 +36,10 @@ export interface ModelEntry {
   displayName?: string;
   supportedEfforts?: string[];
   contextWindow?: number;
+  /** The window on the provider's long context tier, when it has one. */
+  longContextWindow?: number;
+  /** A limit on the prompt alone, when the provider states one rather than a total window. */
+  maxPromptTokens?: number;
   maxOutputTokens?: number;
 }
 
@@ -58,6 +64,8 @@ export interface Provider {
    * tool results it is waiting for). Lets the router send it back to the provider it started on.
    */
   continues?(input: TurnInput): boolean;
+  /** Whether every login this provider has is limited or logged out, so others should be tried first. */
+  unavailable?(): boolean;
   /** Runs one tiny turn so the provider learns `model`'s real limits, which then show up in listModels(). */
   probe?(model: string): Promise<boolean>;
   /** Runs one turn. The stream always ends with a `done` or `error` event. */

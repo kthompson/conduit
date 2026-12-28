@@ -15,6 +15,7 @@ export interface NewSessionArgs<S> {
   entry: ProviderEntry | undefined;
   model: string;
   effort: string | undefined;
+  longContext: boolean | undefined;
   system: string;
   tools: FunctionTool[];
   /** Earlier conversation to resume as real turns; empty for a fresh conversation. */
@@ -87,6 +88,10 @@ export abstract class ConversationProvider<S extends BaseSession> implements Pro
     return this.lookup(input, new Set()).match.kind !== "none";
   }
 
+  unavailable(): boolean {
+    return this.registry?.noneReady(this.type) ?? false;
+  }
+
   async close(): Promise<void> {
     clearInterval(this.reaper);
     for (const s of this.sessions) s.close("server shutting down");
@@ -110,7 +115,8 @@ export abstract class ConversationProvider<S extends BaseSession> implements Pro
   private lookup(input: TurnInput, failed: ReadonlySet<string>) {
     const { system, conversation } = splitSystem(input.request.messages);
     const tools = (input.request.tools ?? []).filter((t) => t.type === "function");
-    const key = sessionKey({ system, tools, model: input.upstreamModel, effort: input.effort });
+    const { upstreamModel: model, effort, longContext } = input;
+    const key = sessionKey({ system, tools, model, effort, longContext });
     const prints = conversation.map(fingerprint);
     const usable = [...this.sessions].filter(
       (s) => !failed.has(s.providerId) && this.registry?.store.get(s.providerId)?.enabled !== false,
@@ -170,6 +176,7 @@ export abstract class ConversationProvider<S extends BaseSession> implements Pro
       entry: chosen,
       model: input.upstreamModel,
       effort: input.effort,
+      longContext: input.longContext,
       system,
       tools,
       history,

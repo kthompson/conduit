@@ -49,8 +49,12 @@ export class CopilotProvider extends ConversationProvider<CopilotSession> {
         ownedBy: "github-copilot",
         displayName: m.name,
         supportedEfforts: m.supportedEfforts,
-        contextWindow: m.contextWindow,
+        contextWindow: m.maxPromptTokens ?? m.contextWindow,
       };
+      if (m.maxPromptTokens !== undefined) entry.maxPromptTokens = m.maxPromptTokens;
+      if (m.longContextPromptTokens !== undefined) {
+        entry.longContextWindow = m.longContextPromptTokens;
+      }
       if (m.maxOutputTokens !== undefined) entry.maxOutputTokens = m.maxOutputTokens;
       out.push(entry);
     }
@@ -74,6 +78,7 @@ export class CopilotProvider extends ConversationProvider<CopilotSession> {
         system: args.system,
         tools: args.tools,
         history: args.history,
+        longContext: args.longContext,
         config,
         launch: this.launch,
       },

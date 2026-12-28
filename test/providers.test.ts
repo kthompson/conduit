@@ -182,6 +182,69 @@ test("when everything is rate limited, the soonest to lift is used", () => {
   assert.equal(registry.pick()?.id, "a");
 });
 
+test("a login whose usage is spent is avoided, and a refresh that clears it brings it back", async () => {
+  const dir = tmp();
+  const store = storeIn(dir);
+  store.add({ type: "claude", name: "A", configDir: path.join(dir, "a") });
+  let now = 1_000_000;
+  let used = 10_000;
+  const registry = new ProviderRegistry(store, defaultConfig(), {
+    now: () => now,
+    fetchUsage: () =>
+      Promise.resolve({
+        fetchedAt: now,
+        account: undefined,
+        windows: [],
+        extraUsage: { enabled: true, usedCredits: used, limit: 10_000, currency: "USD" },
+        error: undefined,
+      }),
+  });
+  await registry.usage(DEFAULT_PROVIDER_ID);
+  assert.equal(registry.noneReady("claude"), false);
+  assert.equal(registry.pick()?.id, "a");
+  await registry.usage("a");
+  assert.equal(registry.noneReady("claude"), true);
+  assert.equal(registry.pick()?.id, DEFAULT_PROVIDER_ID);
+
+  used = 100;
+  now += 120_000;
+  await registry.usage(DEFAULT_PROVIDER_ID, { force: true });
+  assert.equal(registry.noneReady("claude"), false);
+});
+
+test("a plan window that is used up counts until it resets", async () => {
+  const { registry } = registryWith([]);
+  const now = Date.now();
+  const spent = {
+    fetchedAt: now,
+    account: undefined,
+    windows: [
+      {
+        id: "five_hour",
+        label: "5-hour session",
+        percent: 100,
+        resetsAt: new Date(now + 60_000).toISOString(),
+      },
+    ],
+    extraUsage: undefined,
+    error: undefined,
+  };
+  const spentRegistry = new ProviderRegistry(registry.store, defaultConfig(), {
+    fetchUsage: () => Promise.resolve(spent),
+  });
+  await spentRegistry.usage(DEFAULT_PROVIDER_ID);
+  const status = spentRegistry.statusOf(spentRegistry.store.get(DEFAULT_PROVIDER_ID)!);
+  assert.equal(status.health, "rate_limited");
+  assert.equal(status.detail, "5-hour session is used up");
+  assert.ok(status.limitedUntil !== undefined && status.limitedUntil > now);
+});
+
+test("running out of extra usage is read as a rate limit", () => {
+  assert.deepEqual(classifyFailure(undefined, "You're out of extra usage · resets 3pm"), {
+    kind: "rate_limit",
+  });
+});
+
 test("auth failures are avoided until verified; exclusions are honored", () => {
   const { registry } = registryWith(["A"]);
   registry.markFailed(DEFAULT_PROVIDER_ID, "auth", "logged out");
