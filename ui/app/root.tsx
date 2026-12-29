@@ -16,6 +16,7 @@ import {
 import { toast as showToast } from "sonner";
 import type { Route } from "./+types/root.ts";
 import "./app.css";
+import { PipeLogo } from "#app/components/pipe-logo.tsx";
 import { ThemeToggle } from "#app/components/theme-toggle.tsx";
 import { Toaster } from "#app/components/ui/sonner.tsx";
 import { conduitContext } from "#app/context.ts";
@@ -93,8 +94,8 @@ export default function App({ loaderData }: Route.ComponentProps) {
     <div className="mx-auto flex min-h-screen max-w-5xl flex-col px-4">
       <header className="flex items-center justify-between py-6">
         <Link to="/" className="flex items-center gap-2 text-lg font-semibold tracking-tight">
-          <span className="inline-block size-2.5 rounded-full bg-primary" />
-          conduit
+          <PipeLogo />
+          Conduit
         </Link>
         <div className="flex items-center gap-4">
           <nav className="flex items-center gap-4 text-sm" aria-label="Sections">

@@ -1,3 +1,5 @@
+<img src="docs/images/conduit-logo.svg" width="48" height="48" alt="" align="left" />
+
 # conduit
 
 An OpenAI-compatible endpoint backed by your agent subscriptions. Point a harness you like
