@@ -96,15 +96,15 @@ export const launchCopilot: CopilotLauncher = async (config) => {
   };
 };
 
-/** Runs `use` against a short-lived runtime and always shuts it down. */
+/** Runs `run` against a short-lived runtime and always shuts it down. */
 export async function queryCopilot<T>(
   config: CopilotConfig,
-  use: (runtime: CopilotRuntime) => Promise<T>,
+  run: (runtime: CopilotRuntime) => Promise<T>,
   launch: CopilotLauncher = launchCopilot,
 ): Promise<T> {
   const { runtime, dispose } = await launch(config);
   try {
-    return await use(runtime);
+    return await run(runtime);
   } finally {
     await dispose();
   }

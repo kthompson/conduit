@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["typescript", "unicorn", "import", "node", "promise", "oxc"],
+  "plugins": ["typescript", "unicorn", "import", "node", "promise", "oxc", "react", "jsx-a11y"],
   "categories": {
     "correctness": "error",
     "suspicious": "error",
@@ -28,6 +28,8 @@
     "curly": ["error", "multi-line"],
     "no-shadow": "error",
     "no-param-reassign": "error",
+    "unicorn/prefer-node-protocol": "error",
+    "unicorn/throw-new-error": "error",
 
     "no-magic-numbers": "off",
     "sort-keys": "off",
@@ -80,7 +82,9 @@
     "no-useless-return": "off",
     "require-await": "off",
     "typescript/require-await": "off",
-    "import/no-unassigned-import": "off"
+    "import/no-unassigned-import": "off",
+    "react/react-in-jsx-scope": "off",
+    "jsx-a11y/prefer-tag-over-role": "off"
   },
   "overrides": [
     {
