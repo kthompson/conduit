@@ -2,6 +2,8 @@ import type { ProviderName } from "../config.ts";
 import { log } from "../log.ts";
 import { HttpError } from "../openai/types.ts";
 import type { ModelEntry, Provider, TurnEvent, TurnInput } from "../providers/types.ts";
+import { conversationId } from "../providers/conversation.ts";
+import { ActivityTracker, type ActivityHandle } from "./activity.ts";
 import { defaultChain } from "./canonical.ts";
 import { defaultRoutesPath, RouteStore } from "./store.ts";
 
@@ -57,6 +59,8 @@ interface Listing {
  */
 export class ModelRouter {
   readonly routes: RouteStore;
+  /** Requests in flight, for the web UI's live view. */
+  readonly activity = new ActivityTracker();
   private readonly providers: Providers;
   private readonly defaultProvider: ProviderName;
   private listings: { at: number; value: Listing[] } | undefined;
@@ -213,6 +217,28 @@ export class ModelRouter {
     candidates: Candidate[],
     input: Omit<TurnInput, "upstreamModel">,
   ): AsyncIterable<TurnEvent> {
+    const activity = this.activity.start(
+      input.request.model,
+      conversationId(input.request.messages),
+    );
+    let outcome: "done" | "error" = "error";
+    try {
+      for await (const event of this.run(candidates, input, activity)) {
+        if (event.type === "error") outcome = "error";
+        else if (event.type === "done") outcome = "done";
+        else activity.streaming();
+        yield event;
+      }
+    } finally {
+      activity.finish(outcome);
+    }
+  }
+
+  private async *run(
+    candidates: Candidate[],
+    input: Omit<TurnInput, "upstreamModel">,
+    activity: ActivityHandle,
+  ): AsyncIterable<TurnEvent> {
     const inputFor = (c: Candidate): TurnInput => ({
       ...input,
       upstreamModel: c.upstream,
@@ -229,6 +255,7 @@ export class ModelRouter {
     ];
     const failures: string[] = [];
     for (const [i, candidate] of ordered.entries()) {
+      activity.attempt(candidate.name);
       const stream = candidate.provider.turn(inputFor(candidate));
       const events = stream[Symbol.asyncIterator]();
       let current = await events.next();
@@ -241,6 +268,7 @@ export class ModelRouter {
             reason: first.message,
           });
           failures.push(`${candidate.name}: ${first.message}`);
+          activity.failed(candidate.name);
           continue;
         }
         if (failures.length > 0) {

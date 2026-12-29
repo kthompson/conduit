@@ -37,6 +37,16 @@ export function splitSystem(messages: ChatMessage[]): {
 }
 
 /**
+ * A short id shared by every request of one conversation: it is fixed by the system prompt and
+ * the first message, which clients resend unchanged on each turn.
+ */
+export function conversationId(messages: ChatMessage[]): string {
+  const { system, conversation } = splitSystem(messages);
+  const first = conversation[0];
+  return hash(`${normalize(system)}|${first ? fingerprint(first) : ""}`).slice(0, 8);
+}
+
+/**
  * A stable identity for one message, used to recognize a request that
  * continues a live session. It is lenient where clients are known to rewrite
  * history: an assistant message with tool calls is identified by its call ids

@@ -84,7 +84,7 @@ export default function NewProvider({ actionData }: Route.ComponentProps) {
   return (
     <div className="mx-auto max-w-xl space-y-6">
       <nav className="text-sm text-muted-foreground" aria-label="Breadcrumb">
-        <Link to="/" className="hover:text-foreground">
+        <Link to="/providers" className="hover:text-foreground">
           Providers
         </Link>{" "}
         / <span className="text-foreground">Add</span>
@@ -178,7 +178,7 @@ export default function NewProvider({ actionData }: Route.ComponentProps) {
                 {saving ? "Adding…" : "Add provider"}
               </Button>
               <Button asChild variant="ghost">
-                <Link to="/">Cancel</Link>
+                <Link to="/providers">Cancel</Link>
               </Button>
             </div>
           </Form>

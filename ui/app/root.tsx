@@ -105,6 +105,14 @@ export default function App({ loaderData }: Route.ComponentProps) {
                 isActive ? "text-foreground" : "text-muted-foreground hover:text-foreground"
               }
             >
+              Status
+            </NavLink>
+            <NavLink
+              to="/providers"
+              className={({ isActive }) =>
+                isActive ? "text-foreground" : "text-muted-foreground hover:text-foreground"
+              }
+            >
               Providers
             </NavLink>
             <NavLink
