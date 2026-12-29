@@ -1,6 +1,8 @@
-<img src="docs/images/conduit-logo.svg" width="48" height="48" alt="" align="left" />
+<p align="center">
+  <img src="docs/images/conduit-logo.svg" width="64" height="64" alt="Conduit logo" />
+</p>
 
-# conduit
+# Conduit
 
 An OpenAI-compatible endpoint backed by your agent subscriptions. Point a harness you like
 (GitHub Copilot, or anything that speaks Chat Completions) at conduit, and Claude answers
