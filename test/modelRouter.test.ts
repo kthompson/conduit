@@ -173,6 +173,18 @@ test("each provider is called by its own spelling of the model", async () => {
   );
 });
 
+test("ignored models are omitted from listings and cannot be requested", async () => {
+  const { router, routes } = setup();
+  routes.setIgnored("gpt-6-sol", true);
+  assert.deepEqual(
+    (await router.listModels()).map((model) => model.id),
+    ["claude-sonnet-5-5", "gemini-4-neon"],
+  );
+  await assert.rejects(router.candidates("gpt-6-sol"), /is ignored/);
+  routes.setIgnored("gpt-6-sol", false);
+  assert.equal((await router.candidates("gpt-6-sol")).length, 2);
+});
+
 test("a custom chain reorders providers, and can leave one out", async () => {
   const { router, routes } = setup();
   routes.setChain("gpt-6-sol", ["copilot", "codex"]);
@@ -280,9 +292,11 @@ test("chains and aliases persist, and bad ones are refused", () => {
   const store = new RouteStore(file);
   store.setChain("gpt-6-sol", ["copilot", "codex"]);
   store.addAlias("Sonnet.Latest", "claude-sonnet-5.5");
+  store.setIgnored("gemini-4-neon", true);
   const again = new RouteStore(file);
   assert.deepEqual(again.chain("gpt-6-sol"), ["copilot", "codex"]);
   assert.equal(again.resolve("sonnet-latest"), "claude-sonnet-5-5");
+  assert.equal(again.isIgnored("gemini-4-neon"), true);
   assert.throws(() => again.setChain("gpt-6-sol", []), /at least one/);
   assert.throws(() => again.addAlias("claude-sonnet-5.5", "claude-sonnet-5-5"), /same model/);
   assert.throws(() => again.addAlias("other", "sonnet-latest"), /itself an alias/);

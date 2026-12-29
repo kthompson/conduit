@@ -146,37 +146,42 @@ export class ModelRouter {
 
   /** The `/v1/models` view: one entry per model, with the limits of the provider that will serve it. */
   async listModels(): Promise<ModelEntry[]> {
-    return (await this.catalog()).map((model) => {
-      const lead = model.served.find((s) => s.name === model.chain[0]) ?? model.served[0];
-      if (!lead) return { id: model.id, ownedBy: "conduit" };
-      const out: ModelEntry = Object.assign({}, lead.entry, { id: model.id });
-      // A request may fail over down the chain, so clients must fit the smallest window in it.
-      const chain = model.chain.flatMap((name) => {
-        const s = model.served.find((x) => x.name === name);
-        return s ? [s] : [];
-      });
-      const windows = chain.flatMap((s) => {
-        const w = s.entry.contextWindow ?? s.provider.settings.contextWindow;
-        return w === undefined ? [] : [w];
-      });
-      if (windows.length > 0) out.contextWindow = Math.min(...windows);
-      if (chain.some((s) => s.entry.maxPromptTokens !== undefined)) {
-        const budgets = chain.flatMap((s) => {
-          const window = s.entry.contextWindow ?? s.provider.settings.contextWindow;
-          const budget =
-            s.entry.maxPromptTokens ??
-            (window === undefined ? undefined : window - (s.entry.maxOutputTokens ?? 0));
-          return budget === undefined ? [] : [budget];
+    return (await this.catalog())
+      .filter((model) => !this.routes.isIgnored(model.key))
+      .map((model) => {
+        const lead = model.served.find((s) => s.name === model.chain[0]) ?? model.served[0];
+        if (!lead) return { id: model.id, ownedBy: "conduit" };
+        const out: ModelEntry = Object.assign({}, lead.entry, { id: model.id });
+        // A request may fail over down the chain, so clients must fit the smallest window in it.
+        const chain = model.chain.flatMap((name) => {
+          const s = model.served.find((x) => x.name === name);
+          return s ? [s] : [];
         });
-        out.maxPromptTokens = Math.min(...budgets);
-      }
-      return out;
-    });
+        const windows = chain.flatMap((s) => {
+          const w = s.entry.contextWindow ?? s.provider.settings.contextWindow;
+          return w === undefined ? [] : [w];
+        });
+        if (windows.length > 0) out.contextWindow = Math.min(...windows);
+        if (chain.some((s) => s.entry.maxPromptTokens !== undefined)) {
+          const budgets = chain.flatMap((s) => {
+            const window = s.entry.contextWindow ?? s.provider.settings.contextWindow;
+            const budget =
+              s.entry.maxPromptTokens ??
+              (window === undefined ? undefined : window - (s.entry.maxOutputTokens ?? 0));
+            return budget === undefined ? [] : [budget];
+          });
+          out.maxPromptTokens = Math.min(...budgets);
+        }
+        return out;
+      });
   }
 
   /** The providers to try for `model`, best first. Never empty. */
   async candidates(model: string): Promise<Candidate[]> {
     const key = this.routes.resolve(model);
+    if (this.routes.isIgnored(key)) {
+      throw new HttpError(404, `model "${model}" is ignored`, "model_not_found");
+    }
     const entry = (await this.catalog()).find((e) => e.key === key);
     if (entry) {
       return entry.chain.flatMap((name) => {

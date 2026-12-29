@@ -20,19 +20,21 @@ const fileSchema = z.object({
   chains: z.record(z.string(), z.array(names).min(1)).default({}),
   /** Another spelling for a model: alias to the model it means. Both are canonical ids. */
   aliases: z.record(z.string(), z.string()).default({}),
+  /** Models hidden from clients and unavailable for direct routing. */
+  ignored: z.array(z.string()).default([]),
 });
 
 export class RouteConflictError extends Error {}
 
 /**
- * How models are routed beyond the defaults: a custom provider chain for a
- * model, and aliases for ids that normalizing does not already merge. Persisted
- * as JSON; with no file it lives in memory only.
+ * Routing overrides beyond the defaults: custom provider chains, aliases and
+ * ignored models. Persisted as JSON; with no file they live in memory only.
  */
 export class RouteStore {
   private readonly file: string | undefined;
   private chains: Record<string, ProviderName[]> = {};
   private aliasMap: Record<string, string> = {};
+  private ignoredKeys = new Set<string>();
 
   constructor(file?: string) {
     this.file = file;
@@ -41,6 +43,7 @@ export class RouteStore {
       if (!parsed.success) throw new Error(`${file}: ${z.prettifyError(parsed.error)}`);
       this.chains = parsed.data.chains;
       this.aliasMap = parsed.data.aliases;
+      this.ignoredKeys = new Set(parsed.data.ignored);
     }
   }
 
@@ -64,6 +67,20 @@ export class RouteStore {
   /** Back to the default chain. */
   clearChain(key: string): void {
     delete this.chains[key];
+    this.save();
+  }
+
+  isIgnored(key: string): boolean {
+    return this.ignoredKeys.has(key);
+  }
+
+  ignored(): string[] {
+    return [...this.ignoredKeys];
+  }
+
+  setIgnored(key: string, ignored: boolean): void {
+    if (ignored) this.ignoredKeys.add(key);
+    else this.ignoredKeys.delete(key);
     this.save();
   }
 
@@ -97,7 +114,11 @@ export class RouteStore {
     const tmp = `${this.file}.${process.pid}.tmp`;
     writeFileSync(
       tmp,
-      JSON.stringify({ version: 1, chains: this.chains, aliases: this.aliasMap }, null, 2) + "\n",
+      JSON.stringify(
+        { version: 1, chains: this.chains, aliases: this.aliasMap, ignored: this.ignored() },
+        null,
+        2,
+      ) + "\n",
       { mode: 0o600 },
     );
     renameSync(tmp, this.file);

@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Plus, RotateCcw, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Eye, EyeOff, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { data, Form } from "react-router";
 import { z } from "zod";
 import type { ProviderName } from "../../../src/config.ts";
@@ -35,6 +35,7 @@ export async function loader({ context }: Route.LoaderArgs) {
         id: m.id,
         displayName: m.displayName,
         custom: m.custom,
+        ignored: router.routes.isIgnored(m.key),
         chain: m.chain,
         spare: m.served.map((s) => s.name).filter((n) => !m.chain.includes(n)),
       })),
@@ -47,6 +48,11 @@ const schema = z.discriminatedUnion("intent", [
     intent: z.literal("chain"),
     key: z.string().min(1),
     act: z.string().regex(/^(?:(?:up|down|remove|add):(?:claude|codex|copilot|openai)|reset)$/),
+  }),
+  z.object({
+    intent: z.literal("model-visibility"),
+    key: z.string().min(1),
+    ignored: z.enum(["true", "false"]),
   }),
   z.object({ intent: z.literal("alias-add"), alias: z.string().trim(), target: z.string().trim() }),
   z.object({ intent: z.literal("alias-remove"), alias: z.string().min(1) }),
@@ -72,10 +78,16 @@ export async function action({ request, context }: Route.ActionArgs) {
   const parsed = schema.safeParse(Object.fromEntries(await request.formData()));
   if (!parsed.success) throw data("Invalid request", { status: 400 });
   const form = parsed.data;
-  const model =
-    form.intent === "chain" ? (await router.catalog()).find((m) => m.key === form.key) : undefined;
-  if (form.intent === "chain" && !model) throw data("No such model", { status: 404 });
+  let model: Awaited<ReturnType<typeof router.catalog>>[number] | undefined;
+  if (form.intent === "chain" || form.intent === "model-visibility") {
+    model = (await router.catalog()).find((m) => m.key === form.key);
+    if (!model) throw data("No such model", { status: 404 });
+  }
   try {
+    if (form.intent === "model-visibility") {
+      router.routes.setIgnored(form.key, form.ignored === "true");
+      return null;
+    }
     if (form.intent === "alias-add") {
       router.routes.addAlias(form.alias, form.target);
       return await redirectWithToast("/models", {
@@ -101,6 +113,8 @@ export async function action({ request, context }: Route.ActionArgs) {
 }
 export default function Models({ loaderData }: Route.ComponentProps) {
   const { models, aliases } = loaderData;
+  const visibleModels = models.filter((m) => !m.ignored);
+  const ignoredModels = models.filter((m) => m.ignored);
   return (
     <div className="space-y-6">
       <div>
@@ -118,9 +132,11 @@ export default function Models({ loaderData }: Route.ComponentProps) {
             <p className="text-sm text-muted-foreground">
               No models yet. Add a provider login and its models appear here.
             </p>
+          ) : visibleModels.length === 0 ? (
+            <p className="text-sm text-muted-foreground">All available models are hidden.</p>
           ) : (
             <ul className="divide-y">
-              {models.map((m) => (
+              {visibleModels.map((m) => (
                 <li key={m.key} className="flex flex-wrap items-center justify-between gap-3 py-3">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
@@ -211,10 +227,45 @@ export default function Models({ loaderData }: Route.ComponentProps) {
                       </Button>
                     ) : null}
                   </Form>
+                  <Form method="post">
+                    <input type="hidden" name="intent" value="model-visibility" />
+                    <input type="hidden" name="key" value={m.key} />
+                    <input type="hidden" name="ignored" value="true" />
+                    <Button type="submit" variant="ghost" size="sm" aria-label={`Hide ${m.id}`}>
+                      <EyeOff />
+                      Hide
+                    </Button>
+                  </Form>
                 </li>
               ))}
             </ul>
           )}
+          {ignoredModels.length > 0 ? (
+            <div className="mt-5 border-t pt-4">
+              <h2 className="mb-2 text-sm font-medium">Hidden models</h2>
+              <ul className="divide-y">
+                {ignoredModels.map((m) => (
+                  <li key={m.key} className="flex items-center justify-between gap-3 py-3">
+                    <div className="min-w-0">
+                      <span className="font-mono text-sm">{m.id}</span>
+                      {m.displayName ? (
+                        <div className="text-xs text-muted-foreground">{m.displayName}</div>
+                      ) : null}
+                    </div>
+                    <Form method="post">
+                      <input type="hidden" name="intent" value="model-visibility" />
+                      <input type="hidden" name="key" value={m.key} />
+                      <input type="hidden" name="ignored" value="false" />
+                      <Button type="submit" variant="outline" size="sm">
+                        <Eye />
+                        Unhide
+                      </Button>
+                    </Form>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </CardContent>
       </Card>
 
@@ -268,7 +319,7 @@ export default function Models({ loaderData }: Route.ComponentProps) {
                 required
               />
               <datalist id="model-ids">
-                {models.map((m) => (
+                {visibleModels.map((m) => (
                   <option key={m.key} value={m.id} />
                 ))}
               </datalist>
