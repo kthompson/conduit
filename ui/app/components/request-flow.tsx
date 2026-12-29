@@ -111,6 +111,24 @@ const curve = (from: Point, to: Point) => {
   return `M ${from.x} ${from.y} C ${midX} ${from.y}, ${midX} ${to.y}, ${to.x} ${to.y}`;
 };
 
+/** Greedily wraps `text` into lines of at most `maxChars` characters, breaking on spaces. */
+function wrapText(text: string, maxChars: number): string[] {
+  const words = text.split(" ");
+  const lines: string[] = [];
+  let line = "";
+  for (const word of words) {
+    const next = line ? `${line} ${word}` : word;
+    if (next.length > maxChars && line) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = next;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
 /**
  * A request, drawn as a dot that travels from its session to the provider serving it. On arrival
  * it is absorbed (the provider's counter and the flowing line show it is still in flight), except
@@ -133,6 +151,24 @@ function RequestDot({ request, from, to }: { request: FlowRequest; from: Point; 
         <title>{`${request.model} · ${request.state}`}</title>
       </circle>
     </g>
+  );
+}
+
+/** The placeholder shown when no sessions have sent a request yet, wrapped to fit `maxWidth`. */
+function EmptyState({ x, centerY, maxWidth }: { x: number; centerY: number; maxWidth: number }) {
+  const lines = wrapText(
+    "No requests right now. Sessions and the providers serving them appear here as clients call conduit.",
+    Math.floor(maxWidth / 6),
+  );
+  const startY = centerY - ((lines.length - 1) * 16) / 2;
+  return (
+    <text x={x} y={startY} className="fill-muted-foreground text-[12px]">
+      {lines.map((line, i) => (
+        <tspan key={i} x={x} dy={i === 0 ? 0 : 16}>
+          {line}
+        </tspan>
+      ))}
+    </text>
   );
 }
 
@@ -275,10 +311,8 @@ export function RequestFlow() {
           );
         })}
         {sessions.length === 0 ? (
-          <text x={leftX + 8} y={height / 2 + 4} className="fill-muted-foreground text-[12px]">
-            No requests right now. Sessions and the providers serving them appear here as clients
-            call conduit.
-          </text>
+          // Keep the empty-state message clear of the provider column on the right.
+          <EmptyState x={leftX + 8} centerY={height / 2 + 4} maxWidth={rightX - leftX - 24} />
         ) : null}
       </svg>
     </div>
