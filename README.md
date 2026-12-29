@@ -7,13 +7,7 @@ through your Claude Code login and, if you turn them on, GPT models answer throu
 login, and any OpenAI-compatible server you add (Ollama, LM Studio, vLLM, OpenRouter, ...) serves
 its own models. Each request goes to the provider that owns the model it names.
 
-```
-                                   ┌──Agent SDK────▶ Claude Code (your login) ──▶ Claude
-harness ──/v1/chat/completions──▶ conduit ──app-server──▶ Codex (your login) ───────▶ GPT
-   ▲                               ├──Copilot SDK──▶ GitHub Copilot (your login) ──▶ Claude, GPT, ...
-   │                               └──HTTP─────────▶ OpenAI-compatible server ────▶ its models
-   └──────── tool_calls / results ◀───┘
-```
+![Conduit routes OpenAI-compatible chat requests to the provider that serves the requested model.](docs/images/conduit-architecture.png)
 
 The agent acts as a **model** here, not an agent. Claude Code's, Codex's and Copilot's built-in
 tools are turned off or contained. The harness's tools are exposed to the model (to Claude
