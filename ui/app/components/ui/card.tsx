@@ -20,6 +20,7 @@ function CardHeader({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 function CardTitle({ className, ...props }: React.ComponentProps<"h3">) {
+  // oxlint-disable-next-line jsx-a11y/heading-has-content -- content is forwarded via `...props` at call sites
   return <h3 className={cn("leading-none font-semibold", className)} {...props} />;
 }
 

@@ -127,7 +127,6 @@ export default function NewProvider({ actionData }: Route.ComponentProps) {
                 key={fields.name.key}
                 autoComplete="off"
                 placeholder="Work Max"
-                autoFocus
               />
             </Field>
             {type === "openai" ? (

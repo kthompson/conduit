@@ -55,7 +55,6 @@ export default function Login({ actionData }: Route.ComponentProps) {
                 name="apiKey"
                 type="password"
                 autoComplete="current-password"
-                autoFocus
                 required
               />
             </div>

@@ -305,6 +305,7 @@ export default function Models({ loaderData }: Route.ComponentProps) {
           ) : null}
           <Form method="post" className="flex flex-wrap items-end gap-2">
             <input type="hidden" name="intent" value="alias-add" />
+            {/* oxlint-disable-next-line jsx-a11y/label-has-associated-control -- Input nests a native <input>, which the linter can't see through */}
             <label className="space-y-1 text-sm">
               <span className="text-muted-foreground">Name</span>
               <Input name="alias" className="font-mono" placeholder="sonnet-latest" required />
@@ -320,7 +321,9 @@ export default function Models({ loaderData }: Route.ComponentProps) {
               />
               <datalist id="model-ids">
                 {visibleModels.map((m) => (
-                  <option key={m.key} value={m.id} />
+                  <option key={m.key} value={m.id}>
+                    {m.id}
+                  </option>
                 ))}
               </datalist>
             </label>

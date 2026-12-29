@@ -164,6 +164,7 @@ function EmptyState({ x, centerY, maxWidth }: { x: number; centerY: number; maxW
   return (
     <text x={x} y={startY} className="fill-muted-foreground text-[12px]">
       {lines.map((line, i) => (
+        // oxlint-disable-next-line react/no-array-index-key -- lines are a static word-wrap of fixed text, never reordered
         <tspan key={i} x={x} dy={i === 0 ? 0 : 16}>
           {line}
         </tspan>
