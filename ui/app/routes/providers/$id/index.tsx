@@ -88,7 +88,7 @@ export default function ProviderDetail({ loaderData }: Route.ComponentProps) {
   return (
     <div className="mx-auto max-w-2xl space-y-6">
       <nav className="text-sm text-muted-foreground" aria-label="Breadcrumb">
-        <Link to="/" className="hover:text-foreground">
+        <Link to="/providers" className="hover:text-foreground">
           Providers
         </Link>{" "}
         / <span className="text-foreground">{name}</span>

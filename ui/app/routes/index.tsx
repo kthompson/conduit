@@ -1,89 +1,19 @@
-import { Plus } from "lucide-react";
-import { data, Link } from "react-router";
-import { z } from "zod";
-import type { Route } from "./+types/index.ts";
-import { ProviderCard } from "#app/components/provider-card.tsx";
-import { Button } from "#app/components/ui/button.tsx";
-import { conduitContext } from "#app/context.ts";
-import { toView, usageView } from "#app/utils/providers.server.ts";
-import { redirectWithToast } from "#app/utils/toast.server.ts";
+import { RequestFlow } from "#app/components/request-flow.tsx";
 
 export function meta() {
-  return [{ title: "Providers · conduit" }];
+  return [{ title: "Status · conduit" }];
 }
 
-export function loader({ context }: Route.LoaderArgs) {
-  const { registry } = context.get(conduitContext);
-  const providers = toView(registry.status());
-  // Usage streams in per provider; each read spawns a Claude Code, Codex or Copilot process and is cached for a minute.
-  return {
-    providers: providers.map((p) => ({ provider: p, usage: usageView(registry, p.id) })),
-  };
-}
-
-const intentSchema = z.object({
-  id: z.string().min(1),
-  intent: z.enum(["up", "down", "enable", "disable", "refresh"]),
-});
-
-export async function action({ request, context }: Route.ActionArgs) {
-  const { registry } = context.get(conduitContext);
-  const parsed = intentSchema.safeParse(Object.fromEntries(await request.formData()));
-  if (!parsed.success) throw data("Invalid request", { status: 400 });
-  const { id, intent } = parsed.data;
-  const entry = registry.store.get(id);
-  if (!entry) throw data("No such provider", { status: 404 });
-  try {
-    switch (intent) {
-      case "up":
-      case "down":
-        registry.store.move(id, intent);
-        return null;
-      case "enable":
-      case "disable":
-        registry.store.update(id, { enabled: intent === "enable" });
-        return await redirectWithToast("/", {
-          type: "success",
-          title: `${entry.name} ${intent}d`,
-        });
-      case "refresh":
-        await registry.usage(id, { force: true });
-        return await redirectWithToast("/", { type: "info", title: `Refreshed ${entry.name}` });
-    }
-  } catch (error) {
-    return redirectWithToast("/", {
-      type: "error",
-      title: "Could not update provider",
-      description: error instanceof Error ? error.message : String(error),
-    });
-  }
-}
-
-export default function Providers({ loaderData }: Route.ComponentProps) {
-  const { providers } = loaderData;
+export default function Status() {
   return (
     <div className="space-y-6">
-      <div className="flex items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Providers</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Each model goes to the provider type that owns it. Within a type, new conversations go
-            to the first ready login, top to bottom. If it is rate limited or logged out, conduit
-            moves on to the next one.
-          </p>
-        </div>
-        <Button asChild>
-          <Link to="/providers/new">
-            <Plus />
-            Add provider
-          </Link>
-        </Button>
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">Status</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Requests arriving at conduit and the provider each one is going to, live.
+        </p>
       </div>
-      <div className="grid gap-4">
-        {providers.map(({ provider, usage }) => (
-          <ProviderCard key={provider.id} provider={provider} usage={usage} />
-        ))}
-      </div>
+      <RequestFlow />
     </div>
   );
 }

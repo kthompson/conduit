@@ -90,3 +90,39 @@
     @apply bg-background text-foreground antialiased;
   }
 }
+
+/* Live request flow on the home page. */
+.flow-node {
+  transition:
+    transform 400ms ease,
+    opacity 600ms ease;
+  animation: flow-in 400ms ease both;
+}
+.flow-line {
+  animation: flow-dash 700ms linear infinite;
+}
+.flow-halo {
+  opacity: 0.25;
+  animation: flow-pulse 1.2s ease-in-out infinite;
+}
+@keyframes flow-dash {
+  to {
+    stroke-dashoffset: -14;
+  }
+}
+@keyframes flow-pulse {
+  50% {
+    opacity: 0.05;
+  }
+}
+@keyframes flow-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .flow-line,
+  .flow-halo {
+    animation: none;
+  }
+}

@@ -28,9 +28,12 @@ export async function action({ params, context }: Route.ActionArgs) {
   const { registry } = context.get(conduitContext);
   try {
     const removed = registry.store.remove(params.id);
-    return await redirectWithToast("/", { type: "success", title: `Removed ${removed.name}` });
+    return await redirectWithToast("/providers", {
+      type: "success",
+      title: `Removed ${removed.name}`,
+    });
   } catch (error) {
-    return redirectWithToast("/", {
+    return redirectWithToast("/providers", {
       type: "error",
       title: "Could not remove provider",
       description: error instanceof Error ? error.message : String(error),
@@ -43,7 +46,7 @@ export default function DeleteProvider({ loaderData }: Route.ComponentProps) {
   return (
     <div className="mx-auto max-w-xl space-y-6">
       <nav className="text-sm text-muted-foreground" aria-label="Breadcrumb">
-        <Link to="/" className="hover:text-foreground">
+        <Link to="/providers" className="hover:text-foreground">
           Providers
         </Link>{" "}
         /{" "}
