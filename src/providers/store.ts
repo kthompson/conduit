@@ -107,9 +107,12 @@ export function defaultConfigDir(name: string): string {
 }
 
 /**
- * The providers the user has configured, in priority order, persisted as JSON.
- * Priority applies within a provider type. The implicit "default" Claude login
- * is always present and cannot be removed; Codex and Copilot logins exist only once added.
+ * The providers the user has configured, in one global priority order, persisted
+ * as JSON. Priority is not scoped to a provider type: a Claude login, a Copilot
+ * login and another Claude login can be ranked 1, 2 and 3 in that order, so a
+ * model several of them serve tries whichever is highest, whatever its type. The
+ * implicit "default" Claude login is always present and cannot be removed; Codex
+ * and Copilot logins exist only once added.
  */
 export class ProviderStore {
   private readonly file: string;
@@ -209,17 +212,13 @@ export class ProviderStore {
 
   /**
    * Moves a provider one step toward the front (up, higher priority) or the back
-   * (down), past the neighbour of the same type: priority only matters among logins
-   * of one provider type.
+   * (down), past its immediate neighbour whatever that neighbour's type: this is
+   * one global order, so a provider can move past, and interleave with, logins of
+   * other types.
    */
   move(id: string, direction: "up" | "down"): void {
     const index = this.indexOf(id);
-    const step = direction === "up" ? -1 : 1;
-    const type = (this.entries[index] as ProviderEntry).type;
-    let target = index + step;
-    while (target >= 0 && target < this.entries.length && this.entries[target]?.type !== type) {
-      target += step;
-    }
+    const target = index + (direction === "up" ? -1 : 1);
     if (target < 0 || target >= this.entries.length) return;
     const moved = this.entries[index] as ProviderEntry;
     this.entries[index] = this.entries[target] as ProviderEntry;

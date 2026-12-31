@@ -41,7 +41,7 @@ export interface ProviderView {
   type: string;
   enabled: boolean;
   isDefault: boolean;
-  /** 1 is tried first, among providers of the same type. */
+  /** 1 is tried first, among all providers: one global order, not scoped to a type. */
   priority: number;
   isLast: boolean;
   configDir: string | undefined;
@@ -53,16 +53,16 @@ export interface ProviderView {
 
 export function toView(statuses: ProviderStatus[]): ProviderView[] {
   const now = Date.now();
-  // Priority only matters between logins of one provider type: a Claude login never stands in for Codex or Copilot.
-  const ofType = (type: string) => statuses.filter((s) => s.entry.type === type);
-  return statuses.map((s) => ({
+  // One global order: a model several types serve tries the higher-ranked login first,
+  // whichever type it is, so types can interleave instead of going one type at a time.
+  return statuses.map((s, i) => ({
     id: s.entry.id,
     name: s.entry.name,
     type: s.entry.type,
     enabled: s.entry.enabled,
     isDefault: s.entry.id === "default",
-    priority: ofType(s.entry.type).indexOf(s) + 1,
-    isLast: ofType(s.entry.type).at(-1) === s,
+    priority: i + 1,
+    isLast: i === statuses.length - 1,
     configDir: s.entry.configDir,
     health: s.health,
     detail: s.detail,

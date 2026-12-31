@@ -25,6 +25,14 @@ export interface TurnInput {
   effort: string | undefined;
   /** Run on the provider's long context tier, for providers that have one. */
   longContext?: boolean;
+  /**
+   * Pins this turn to one specific login (as opposed to any login of the
+   * provider's type). Set when the router is failing over across a global,
+   * cross-type order of individual logins rather than whole provider types: the
+   * provider must use exactly this one and report an error rather than silently
+   * trying a sibling login of its own.
+   */
+  loginId?: string;
   /** Aborted when the client disconnects. */
   signal: AbortSignal;
   trace: Trace;
@@ -64,8 +72,12 @@ export interface Provider {
    * tool results it is waiting for). Lets the router send it back to the provider it started on.
    */
   continues?(input: TurnInput): boolean;
-  /** Whether every login this provider has is limited or logged out, so others should be tried first. */
-  unavailable?(): boolean;
+  /**
+   * Whether this provider should be tried last. With no login given: every login
+   * this provider has is limited or logged out. With a login given (the router
+   * failing over across a global, cross-type order): that one specific login.
+   */
+  unavailable?(loginId?: string): boolean;
   /** Runs one tiny turn so the provider learns `model`'s real limits, which then show up in listModels(). */
   probe?(model: string): Promise<boolean>;
   /** Runs one turn. The stream always ends with a `done` or `error` event. */

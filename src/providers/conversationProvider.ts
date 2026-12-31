@@ -70,7 +70,9 @@ export abstract class ConversationProvider<S extends BaseSession> implements Pro
         const { kind, resetsAt } = first.failure;
         this.registry.markFailed(providerId, kind, first.message, resetsAt);
         failed.add(providerId);
-        if (this.registry.pick(failed, this.type)) {
+        // A pinned login means the router is failing over across its own global,
+        // cross-type order; trying a sibling login here would skip past that order.
+        if (input.loginId === undefined && this.registry.pick(failed, this.type)) {
           log.info("retrying on the next provider", { failed: providerId, reason: kind });
           continue;
         }
@@ -88,7 +90,8 @@ export abstract class ConversationProvider<S extends BaseSession> implements Pro
     return this.lookup(input, new Set()).match.kind !== "none";
   }
 
-  unavailable(): boolean {
+  unavailable(loginId?: string): boolean {
+    if (loginId !== undefined) return !(this.registry?.isReady(loginId) ?? true);
     return this.registry?.noneReady(this.type) ?? false;
   }
 
@@ -119,7 +122,10 @@ export abstract class ConversationProvider<S extends BaseSession> implements Pro
     const key = sessionKey({ system, tools, model, effort, longContext });
     const prints = conversation.map(fingerprint);
     const usable = [...this.sessions].filter(
-      (s) => !failed.has(s.providerId) && this.registry?.store.get(s.providerId)?.enabled !== false,
+      (s) =>
+        !failed.has(s.providerId) &&
+        this.registry?.store.get(s.providerId)?.enabled !== false &&
+        (input.loginId === undefined || s.providerId === input.loginId),
     );
     const match = matchSession(usable, key, conversation, prints);
     return { system, conversation, tools, key, prints, match };
@@ -159,8 +165,13 @@ export abstract class ConversationProvider<S extends BaseSession> implements Pro
       };
     }
 
-    const chosen = this.registry ? this.registry.pick(failed, this.type) : undefined;
-    if (this.registry && !chosen) {
+    const chosen =
+      this.registry === undefined
+        ? undefined
+        : input.loginId === undefined
+          ? this.registry.pick(failed, this.type)
+          : this.registry.store.get(input.loginId);
+    if (this.registry !== undefined && chosen === undefined) {
       throw new Error(
         this.registry.store.enabled(this.type).length === 0
           ? `No ${this.name} login is configured. Add one in the web UI (Providers, Add provider).`

@@ -24,9 +24,9 @@ export function ProviderCard({
   usage: Promise<UsageView>;
 }) {
   const state = health[provider.health];
-  // Priority only ranks logins of the same type, so a lone login has nothing to rank.
+  // Priority is global, so there's something to rank as soon as there's more than one login.
   const ranked = provider.priority > 1 || !provider.isLast;
-  // The given name only tells logins of one type apart; a lone login is just the product.
+  // The given name tells logins apart; the only login configured is just the product.
   // An OpenAI-compatible server is always its own name: "Ollama" says more than the protocol.
   const label =
     ranked || provider.type === "openai"

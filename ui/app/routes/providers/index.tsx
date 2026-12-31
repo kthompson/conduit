@@ -70,9 +70,10 @@ export default function Providers({ loaderData }: Route.ComponentProps) {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Providers</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Each model goes to the provider type that owns it. Within a type, new conversations go
-            to the first ready login, top to bottom. If it is rate limited or logged out, conduit
-            moves on to the next one.
+            One global order, top to bottom: for a model more than one of these can serve, a new
+            conversation goes to the first ready login in this list, whatever its type, so Claude,
+            Codex, Copilot and OpenAI-compatible logins can interleave. If it is rate limited or
+            logged out, conduit moves on to the next one down.
           </p>
         </div>
         <Button asChild>

@@ -118,11 +118,13 @@ Captures go to `~/.local/state/conduit/captures/<timestamp>/` by default.
 ## Providers and the web UI
 
 A **provider** is one login of one type: a Claude Code, Codex or GitHub Copilot login. conduit can
-hold several of each and tries them in the priority order you set: a new conversation goes to
-the first enabled provider of the right type that is not rate limited or logged out. If a
-provider fails that way before answering, conduit marks it (for the length of the limit, when
-the agent says) and retries on the next one of the same type. A conversation stays on the
-provider it started on. Your existing Claude login is always there as "Default login", and
+hold as many as you like, in one priority order that is not scoped to a type: a Claude login, a
+Copilot login and another Claude login can be ranked 1, 2 and 3 in that order. A new conversation
+for a model more than one of them serves goes to the highest-ranked enabled login that is not
+rate limited or logged out, whatever its type. If a login fails that way before answering,
+conduit marks it (for the length of the limit, when the agent says) and retries on the next one
+down the list. A conversation stays on the login it started on. Your existing Claude login is
+always there as "Default login", and
 Codex logins exist once you add them: pick type Codex, and enter `~/.codex` as the config
 directory to reuse the login you already have. Codex needs no restart and no config; its models
 appear in `/v1/models` as soon as a Codex login is added. Copilot works the same way: pick type
@@ -136,9 +138,10 @@ node src/cli.ts serve         # UI at http://127.0.0.1:4100/ui/
 ```
 
 The UI lists each provider with its account, plan usage (5-hour and weekly windows, resets,
-extra usage), and this session's request and token counts. You can reorder, enable or
-disable, verify and remove providers, and add more. The Models page shows which providers serve
-each model, hides models you don't want, and holds aliases. Adding one takes a type, a name and a
+extra usage), and this session's request and token counts. You can reorder (across types, not
+just within one), enable or disable, verify and remove providers, and add more. The Models page
+shows which providers serve each model, hides models you don't want, and holds aliases. Adding
+one takes a type, a name and a
 config directory (default `~/.config/conduit/accounts/<name>`); conduit creates it and shows
 the `CLAUDE_CONFIG_DIR=… claude /login`, `CODEX_HOME=… codex login` or
 `COPILOT_HOME=… copilot login` command to run, then **Verify login** checks it.
@@ -177,23 +180,27 @@ conduit treats each model as one thing served by a chain of providers.
   `claude-sonnet-5.5` are the same model. A request may use any spelling. `/v1/models` lists the
   model once, under the id its first provider gives it by default. For names that do not match,
   add an alias on the Models page.
-- **A chain per model.** A model tries its own provider first (Claude Code for `claude-*`, Codex
-  for `gpt-*`, `o<N>` and `codex*`) and then the rest: Copilot, then OpenAI-compatible servers. A
-  model only one provider lists has a chain of one.
-- **Failover.** A request goes to the first provider in the chain. If it answers with an error
-  before anything has streamed (rate limited, logged out, no login, cannot start) the next
-  provider takes over with its own spelling of the model. If every provider fails, the error
-  names each. Logins of one type still fail over among themselves first. Once the response has
-  started there is no going back.
-- **Spent logins go last.** A provider with no ready login (a plan window or extra-usage budget at
+- **A chain per model names the eligible provider types.** By default that is a model's own
+  provider type (Claude Code for `claude-*`, Codex for `gpt-*`, `o<N>` and `codex*`) and then the
+  rest: Copilot, then OpenAI-compatible servers. A model only one provider type lists has a chain
+  of one.
+- **Failover follows one global login order, across that chain.** Which of the eligible types'
+  individual logins is tried, and in what order, is the one priority list set on the
+  [Providers page](#providers-and-the-web-ui) - so a Claude login, a Copilot login and another
+  Claude login can be tried in exactly that order, interleaved, rather than one whole type at a
+  time. A request goes to the highest-ranked eligible login. If it answers with an error before
+  anything has streamed (rate limited, logged out, no login, cannot start) the next login down the
+  list takes over, whatever its type, with its own spelling of the model. If every login fails, the
+  error names each. Once the response has started there is no going back.
+- **Spent logins go last.** A login with no ready account (a plan window or extra-usage budget at
   100%, rate limited or logged out) is tried only after the others in the chain have failed.
-- **Conversations stay put.** A conversation already running on one provider, including one waiting
-  for tool results, continues there whatever the chain says.
-- **Models page.** `/ui/models` shows every model with the providers that serve it, in the order a
-  request tries them. It also holds the aliases and which models are hidden, saved in
-  `~/.local/state/conduit/models.json` and applied to the next request. Provider order within a
-  type comes from the Providers page's priority order; see
-  [Providers and the web UI](#providers-and-the-web-ui).
+- **Conversations stay put.** A conversation already running on one login, including one waiting
+  for tool results, continues there whatever the priority order says.
+- **Models page.** `/ui/models` shows every model with the provider types that serve it, in the
+  order their chain tries them. It also holds the aliases and which models are hidden, saved in
+  `~/.local/state/conduit/models.json` and applied to the next request. Which type goes first for
+  a given model is this chain; which _login_ of an eligible type goes first is the Providers
+  page's one global priority order; see [Providers and the web UI](#providers-and-the-web-ui).
 - Ids nobody lists, such as the aliases `opus` or `sonnet`, go to the provider that claims them,
   else to `default_provider`. A request's effort default and the thinking format come from the
   first provider in the chain; an effort the provider that ends up serving does not support is dropped.
