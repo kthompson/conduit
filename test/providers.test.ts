@@ -89,6 +89,26 @@ test("update toggles enabled; the default provider cannot be removed", () => {
   assert.throws(() => store.remove(DEFAULT_PROVIDER_ID), /cannot be removed/);
 });
 
+test("update renames a provider, keeping its id and configDir stable", () => {
+  const dir = tmp();
+  const store = storeIn(dir);
+  const added = store.add({ type: "claude", name: "Work Max", configDir: path.join(dir, "work") });
+  const renamed = store.update("work-max", { name: "Personal Max" });
+  assert.equal(renamed.id, "work-max");
+  assert.equal(renamed.name, "Personal Max");
+  assert.equal(renamed.configDir, added.configDir);
+  assert.equal(storeIn(dir).get("work-max")?.name, "Personal Max");
+});
+
+test("update rejects a rename that clashes with another provider's name", () => {
+  const dir = tmp();
+  const store = storeIn(dir);
+  store.add({ type: "claude", name: "A", configDir: path.join(dir, "a") });
+  store.add({ type: "claude", name: "B", configDir: path.join(dir, "b") });
+  assert.throws(() => store.update("b", { name: "a" }), /already exists/);
+  assert.equal(store.get("b")?.name, "B");
+});
+
 test("remove leaves the login directory on disk", () => {
   const dir = tmp();
   const store = storeIn(dir);

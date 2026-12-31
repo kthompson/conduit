@@ -1,10 +1,15 @@
-import { CheckCircle2, ShieldCheck } from "lucide-react";
+import { getFormProps, getInputProps, useForm } from "@conform-to/react";
+import { parseWithZod } from "@conform-to/zod/v4";
+import { CheckCircle2, PenLine, ShieldCheck } from "lucide-react";
 import { Suspense } from "react";
 import { Await, data, Form, Link, useNavigation } from "react-router";
+import { z } from "zod";
 import type { Route } from "./+types/index.ts";
 import { CopyButton } from "#app/components/copy-button.tsx";
+import { Field } from "#app/components/field.tsx";
 import { UsageMeters, UsageSkeleton } from "#app/components/usage-meter.tsx";
 import { Button } from "#app/components/ui/button.tsx";
+import { Input } from "#app/components/ui/input.tsx";
 import {
   Card,
   CardContent,
@@ -15,6 +20,15 @@ import {
 import { conduitContext } from "#app/context.ts";
 import { usageView } from "#app/utils/providers.server.ts";
 import { redirectWithToast } from "#app/utils/toast.server.ts";
+
+const renameSchema = z.object({
+  intent: z.literal("rename"),
+  name: z
+    .string("Name is required")
+    .trim()
+    .min(1, "Name is required")
+    .max(64, "Keep the name under 64 characters"),
+});
 
 export function meta({ loaderData }: Route.MetaArgs) {
   return [{ title: `${loaderData?.name ?? "Provider"} · conduit` }];
@@ -62,10 +76,25 @@ export function loader({ params, context }: Route.LoaderArgs) {
   };
 }
 
-export async function action({ params, context }: Route.ActionArgs) {
+export async function action({ params, context, request }: Route.ActionArgs) {
   const { registry } = context.get(conduitContext);
   const entry = registry.store.get(params.id);
   if (!entry) throw data("No such provider", { status: 404 });
+  const formData = await request.formData();
+  if (formData.get("intent") === "rename") {
+    const submission = parseWithZod(formData, { schema: renameSchema });
+    if (submission.status !== "success") return submission.reply();
+    try {
+      const renamed = registry.store.update(entry.id, { name: submission.value.name });
+      return await redirectWithToast(`/providers/${renamed.id}`, {
+        type: "success",
+        title: `Renamed to ${renamed.name}`,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return submission.reply({ fieldErrors: { name: [message] } });
+    }
+  }
   const result = await registry.verify(entry.id);
   const server = entry.type === "openai";
   return redirectWithToast(`/providers/${entry.id}`, {
@@ -81,10 +110,21 @@ export async function action({ params, context }: Route.ActionArgs) {
   });
 }
 
-export default function ProviderDetail({ loaderData }: Route.ComponentProps) {
+export default function ProviderDetail({ loaderData, actionData }: Route.ComponentProps) {
   const { id, name, configDir, product, command, server, usage } = loaderData;
   const navigation = useNavigation();
-  const verifying = navigation.state === "submitting";
+  const renaming =
+    navigation.state === "submitting" && navigation.formData?.get("intent") === "rename";
+  const verifying = navigation.state === "submitting" && !renaming;
+  const [renameForm, renameFields] = useForm({
+    id: "rename-provider",
+    lastResult: actionData,
+    constraint: undefined,
+    shouldValidate: "onBlur",
+    shouldRevalidate: "onInput",
+    defaultValue: { name },
+    onValidate: ({ formData }) => parseWithZod(formData, { schema: renameSchema }),
+  });
   return (
     <div className="mx-auto max-w-2xl space-y-6">
       <nav className="text-sm text-muted-foreground" aria-label="Breadcrumb">
@@ -114,6 +154,26 @@ export default function ProviderDetail({ loaderData }: Route.ComponentProps) {
           </div>
         </CardHeader>
         <CardContent className="space-y-6">
+          <section className="space-y-2">
+            <h2 className="flex items-center gap-2 font-medium">
+              <PenLine className="size-4" /> Name
+            </h2>
+            <Form method="post" {...getFormProps(renameForm)} className="flex items-start gap-2">
+              <input type="hidden" name="intent" value="rename" />
+              <div className="flex-1">
+                <Field label="Name" field={renameFields.name}>
+                  <Input
+                    {...getInputProps(renameFields.name, { type: "text" })}
+                    key={renameFields.name.key}
+                    autoComplete="off"
+                  />
+                </Field>
+              </div>
+              <Button type="submit" variant="outline" disabled={renaming} className="mt-[1.375rem]">
+                {renaming ? "Saving…" : "Save"}
+              </Button>
+            </Form>
+          </section>
           <section className="space-y-2">
             <h2 className="flex items-center gap-2 font-medium">
               <ShieldCheck className="size-4" /> {command ? "Log in" : "Connection"}
