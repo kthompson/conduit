@@ -14,6 +14,8 @@ interface FlowRequest {
 
 interface Flow {
   providers: string[];
+  /** The label to show for each provider node, following the provider list's naming rules. */
+  labels: Record<string, string>;
   requests: FlowRequest[];
 }
 
@@ -237,7 +239,7 @@ export function RequestFlow() {
               />
               <SvgBrandIcon name={name} x={10} y={(NODE_H - 16) / 2} />
               <text x={34} y={NODE_H / 2 + 4} className="fill-foreground text-[12px] font-medium">
-                {PRODUCT[name] ?? name}
+                {flow.labels[name] ?? PRODUCT[name] ?? name}
               </text>
               <text
                 x={RIGHT_W - 12}
