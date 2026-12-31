@@ -1,4 +1,5 @@
-import { Eye, EyeOff, Trash2 } from "lucide-react";
+import { Eye, EyeOff, Search, Trash2 } from "lucide-react";
+import { useMemo, useState } from "react";
 import { data, Form } from "react-router";
 import { z } from "zod";
 import type { Route } from "./+types/models.ts";
@@ -135,8 +136,20 @@ function ModelRow({
 
 export default function Models({ loaderData }: Route.ComponentProps) {
   const { models, aliases } = loaderData;
-  const visibleModels = models.filter((m) => !m.ignored);
-  const ignoredModels = models.filter((m) => m.ignored);
+  const [filter, setFilter] = useState("");
+
+  const filteredModels = useMemo(() => {
+    const needle = filter.trim().toLowerCase();
+    if (!needle) return models;
+    return models.filter(
+      (m) =>
+        m.id.toLowerCase().includes(needle) ||
+        (m.displayName?.toLowerCase().includes(needle) ?? false) ||
+        m.providers.some((p) => p.toLowerCase().includes(needle)),
+    );
+  }, [models, filter]);
+  const visibleModels = filteredModels.filter((m) => !m.ignored);
+  const ignoredModels = filteredModels.filter((m) => m.ignored);
   return (
     <div className="space-y-6">
       <div>
@@ -148,12 +161,28 @@ export default function Models({ loaderData }: Route.ComponentProps) {
         </p>
       </div>
 
+      {models.length > 0 ? (
+        <div className="relative max-w-sm">
+          <Search className="absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            type="search"
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+            placeholder="Filter by name or provider…"
+            className="pl-8"
+            aria-label="Filter models"
+          />
+        </div>
+      ) : null}
+
       <Card>
         <CardContent>
           {models.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               No models yet. Add a provider login and its models appear here.
             </p>
+          ) : filteredModels.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No models match “{filter.trim()}”.</p>
           ) : visibleModels.length === 0 ? (
             <p className="text-sm text-muted-foreground">All available models are hidden.</p>
           ) : (
