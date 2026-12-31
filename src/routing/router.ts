@@ -1,6 +1,7 @@
 import type { ProviderName } from "../config.ts";
 import { log } from "../log.ts";
 import { HttpError } from "../openai/types.ts";
+import type { ProviderRegistry } from "../providers/registry.ts";
 import type { ModelEntry, Provider, TurnEvent, TurnInput } from "../providers/types.ts";
 import { conversationId } from "../providers/conversation.ts";
 import { ActivityTracker, type ActivityHandle } from "./activity.ts";
@@ -24,6 +25,8 @@ export interface Candidate {
   provider: Provider;
   upstream: string;
   longContext?: boolean;
+  /** Pins this candidate to one specific login, for a registry-backed router's global order. */
+  loginId?: string;
 }
 
 /** A model as the providers list it, merged across the providers that serve it. */
@@ -57,6 +60,10 @@ interface Listing {
  * through Copilot) has a chain of them: the request goes to the first, and
  * moves down the chain when that one answers with an error before anything
  * reached the client. A conversation already live on one provider stays there.
+ * With a `ProviderRegistry`, that chain is expanded to individual logins in the
+ * registry's one global priority order (Providers page), so logins of different
+ * types that both serve the model can interleave instead of trying one type's
+ * logins fully before moving to the next type's.
  */
 export class ModelRouter {
   readonly routes: RouteStore;
@@ -64,13 +71,21 @@ export class ModelRouter {
   readonly activity = new ActivityTracker();
   private readonly providers: Providers;
   private readonly defaultProvider: ProviderName;
+  /** When wired in, candidates are ordered by its global, cross-type login priority. */
+  private readonly registry: ProviderRegistry | undefined;
   private listings: { at: number; value: Listing[] } | undefined;
   private inflight: Promise<Listing[]> | undefined;
 
-  constructor(providers: Providers, routes: RouteStore, defaultProvider: ProviderName) {
+  constructor(
+    providers: Providers,
+    routes: RouteStore,
+    defaultProvider: ProviderName,
+    registry?: ProviderRegistry,
+  ) {
     this.providers = providers;
     this.routes = routes;
     this.defaultProvider = defaultProvider;
+    this.registry = registry;
   }
 
   /** Every listed model, one entry per model however many providers serve it. */
@@ -188,15 +203,7 @@ export class ModelRouter {
       throw new HttpError(404, `model "${model}" is ignored`, "model_not_found");
     }
     const entry = (await this.catalog()).find((e) => e.key === key);
-    if (entry) {
-      return entry.chain.flatMap((name) => {
-        const s = entry.served.find((x) => x.name === name);
-        if (!s) return [];
-        const candidate: Candidate = { name, provider: s.provider, upstream: s.entry.id };
-        if (s.longContext) candidate.longContext = true;
-        return [candidate];
-      });
-    }
+    if (entry) return this.candidatesFor(entry);
     // Not listed anywhere (an alias such as `opus`, or a provider that could not list): ask who claims it.
     for (const [name, provider] of Object.entries(this.providers) as Array<
       [ProviderName, Provider]
@@ -212,6 +219,40 @@ export class ModelRouter {
       );
     }
     return [{ name: this.defaultProvider, provider, upstream: model }];
+  }
+
+  /**
+   * Candidates for a cataloged model. With a registry wired in, this is one
+   * candidate per enabled login of a type the model's chain allows, in the
+   * registry's one global priority order: types interleave exactly as the user
+   * ranked their individual logins on the Providers page. With no registry (router
+   * tests, or a provider with no logins of its own, such as an OpenAI-compatible
+   * server), it falls back to one candidate per provider type, in chain order.
+   */
+  private candidatesFor(entry: CatalogEntry): Candidate[] {
+    if (!this.registry) {
+      return entry.chain.flatMap((name) => {
+        const s = entry.served.find((x) => x.name === name);
+        if (!s) return [];
+        const candidate: Candidate = { name, provider: s.provider, upstream: s.entry.id };
+        if (s.longContext) candidate.longContext = true;
+        return [candidate];
+      });
+    }
+    const eligible = new Set(entry.chain);
+    const logins = this.registry.store.list().filter((e) => e.enabled && eligible.has(e.type));
+    return logins.flatMap((login) => {
+      const s = entry.served.find((x) => x.name === login.type);
+      if (!s) return [];
+      const candidate: Candidate = {
+        name: login.type,
+        provider: s.provider,
+        upstream: s.entry.id,
+        loginId: login.id,
+      };
+      if (s.longContext) candidate.longContext = true;
+      return [candidate];
+    });
   }
 
   /**
@@ -249,15 +290,17 @@ export class ModelRouter {
       ...input,
       upstreamModel: c.upstream,
       longContext: c.longContext === true,
+      ...(c.loginId === undefined ? {} : { loginId: c.loginId }),
     });
     const holding = (c: Candidate) => c.provider.continues?.(inputFor(c)) ?? false;
     const live = candidates.filter(holding);
     const rest = candidates.filter((c) => !holding(c));
-    // A provider whose logins are all spent goes last: it is still tried, but only once the others fail.
+    // A provider (or, with a registry's global order, one specific login) whose logins
+    // are all spent goes last: it is still tried, but only once the others fail.
     const ordered = [
       ...live,
-      ...rest.filter((c) => !c.provider.unavailable?.()),
-      ...rest.filter((c) => c.provider.unavailable?.()),
+      ...rest.filter((c) => !c.provider.unavailable?.(c.loginId)),
+      ...rest.filter((c) => c.provider.unavailable?.(c.loginId)),
     ];
     const failures: string[] = [];
     for (const [i, candidate] of ordered.entries()) {
@@ -367,9 +410,13 @@ function sizeLabel(tokens: number): string {
 }
 
 /** The router a running server uses: chains and aliases persisted in `models.json`, shared with the web UI. */
-export function persistedRouter(providers: Providers, defaultProvider: ProviderName): ModelRouter {
+export function persistedRouter(
+  providers: Providers,
+  defaultProvider: ProviderName,
+  registry?: ProviderRegistry,
+): ModelRouter {
   // Fetched once per process and cached, not awaited: providers use whatever it knows by the
   // time they need it, and fall back to their own guesses until then or if it fails.
   void primeModelsDevCatalog();
-  return new ModelRouter(providers, new RouteStore(defaultRoutesPath), defaultProvider);
+  return new ModelRouter(providers, new RouteStore(defaultRoutesPath), defaultProvider, registry);
 }

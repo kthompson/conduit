@@ -166,6 +166,14 @@ export class ProviderRegistry {
     return logins.length > 0 && logins.every((e) => this.health(e) !== "ready");
   }
 
+  /** Whether one specific login is ready right now: enabled, not rate limited, not logged out. */
+  isReady(id: string): boolean {
+    const entry = this.store.get(id);
+    if (!entry) return false;
+    this.refreshStale(entry);
+    return this.health(entry) === "ready";
+  }
+
   status(): ProviderStatus[] {
     return this.store.list().map((entry) => this.statusOf(entry));
   }

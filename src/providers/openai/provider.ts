@@ -98,10 +98,21 @@ export class OpenAIProvider implements Provider {
     }
     const serving = this.serving(servers, input.upstreamModel);
     const skip = new Set(servers.filter((s) => !serving.has(s.id)).map((s) => s.id));
+    const pinned =
+      input.loginId === undefined
+        ? undefined
+        : servers.find((server) => server.id === input.loginId);
+    if (input.loginId !== undefined && pinned === undefined) {
+      yield {
+        type: "error",
+        message: `OpenAI-compatible server "${input.loginId}" is unavailable`,
+      };
+      return;
+    }
     const errors: string[] = [];
     let last: Extract<TurnEvent, { type: "error" }> | undefined;
     for (;;) {
-      const entry = this.registry.pick(skip, "openai") as OpenAIEntry | undefined;
+      const entry = pinned ?? (this.registry.pick(skip, "openai") as OpenAIEntry | undefined);
       if (!entry) {
         yield last && errors.length === 1
           ? last
@@ -133,6 +144,10 @@ export class OpenAIProvider implements Provider {
           const { kind, resetsAt } = first.failure;
           this.registry.markFailed(entry.id, kind, first.message, resetsAt);
         }
+        if (pinned !== undefined) {
+          yield first;
+          return;
+        }
         log.info("OpenAI-compatible server failed; trying the next", {
           provider: entry.id,
           reason: first.message,
@@ -147,6 +162,11 @@ export class OpenAIProvider implements Provider {
       }
       return;
     }
+  }
+
+  unavailable(loginId?: string): boolean {
+    if (loginId !== undefined) return !this.registry.isReady(loginId);
+    return this.registry.noneReady("openai");
   }
 
   async close(): Promise<void> {}

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { Trace, type TraceRecord } from "../src/capture/recorder.ts";
 import type { ChatCompletionRequest } from "../src/openai/types.ts";
 import type { OpenAIProvider } from "../src/providers/openai/provider.ts";
-import type { ModelEntry, TurnEvent } from "../src/providers/types.ts";
+import type { ModelEntry, Provider, TurnEvent } from "../src/providers/types.ts";
 import { ModelRouter } from "../src/routing/router.ts";
 import { RouteStore } from "../src/routing/store.ts";
 import { delta, fakeServer, setup, sse } from "./fixtures/openai.ts";
@@ -149,6 +149,62 @@ test("streams parallel tool calls under the server's own ids", async () => {
   assert.match((events[3] as { id: string }).id, /^call_/);
   // A server that says `stop` after calling tools still hands the calls to the client.
   assert.equal((events.at(-1) as { finishReason: string }).finishReason, "tool_calls");
+});
+
+test("a pinned OpenAI server yields to the next login in the global cross-type order", async () => {
+  const first = await fakeServer([{ id: "claude-x" }], (_req, res) => {
+    res.writeHead(429, { "content-type": "application/json", "retry-after": "30" });
+    res.end(JSON.stringify({ error: { message: "slow down" } }));
+  });
+  const last = await fakeServer([{ id: "claude-x" }], (req, res) =>
+    sse(res, [delta({ content: `last:${String(req.body?.model)}` }, "stop")]),
+  );
+  const { provider, store, registry } = setup(
+    { name: "OpenAI First", baseUrl: first.baseUrl },
+    { name: "OpenAI Last", baseUrl: last.baseUrl },
+  );
+  store.add({ type: "copilot", name: "Copilot", configDir: "/tmp/conduit-copilot-test" });
+  store.move("copilot", "up");
+  const copilot: Provider = {
+    name: "copilot",
+    settings: { effort: undefined, reasoning: "reasoning_content", contextWindow: undefined },
+    owns: (model) => model === "claude-x",
+    listModels: () => Promise.resolve([{ id: "claude-x", ownedBy: "copilot" }]),
+    async *turn() {
+      yield { type: "text", delta: "copilot" };
+      yield { type: "done", finishReason: "stop", usage: undefined };
+    },
+    close: () => Promise.resolve(),
+  };
+  const router = new ModelRouter(
+    { openai: provider, copilot },
+    new RouteStore(),
+    "claude",
+    registry,
+  );
+  const candidates = await router.candidates("claude-x");
+  assert.deepEqual(
+    candidates.map((candidate) => candidate.loginId),
+    ["openai-first", "copilot", "openai-last"],
+  );
+  const events: TurnEvent[] = [];
+  for await (const event of router.turn(candidates, {
+    request: { model: "claude-x", messages: [{ role: "user", content: "hi" }] },
+    effort: undefined,
+    signal: new AbortController().signal,
+    trace: new Trace(false, {} as TraceRecord, undefined),
+  })) {
+    events.push(event);
+  }
+  assert.equal(text(events), "copilot");
+  assert.equal(
+    first.received.filter((request) => request.path === "/v1/chat/completions").length,
+    1,
+  );
+  assert.equal(
+    last.received.filter((request) => request.path === "/v1/chat/completions").length,
+    0,
+  );
 });
 
 test("a rate-limited server is skipped for the next one listing the model", async () => {

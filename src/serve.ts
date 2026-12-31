@@ -23,7 +23,7 @@ export async function serve(config: Config) {
   // Codex and Copilot cost nothing until a login is added (in the web UI), and then need no restart.
   const registry = new ProviderRegistry(new ProviderStore(), config);
   if (config.defaultProvider !== "mock") Object.assign(providers, agentProviders(config, registry));
-  const router = persistedRouter(providers, config.defaultProvider);
+  const router = persistedRouter(providers, config.defaultProvider, registry);
   const ui = await loadUi(config, registry, router);
   const server = await startServer(config, providers, ui, router);
 

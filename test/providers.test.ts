@@ -396,7 +396,7 @@ test("pick considers only logins of the requested type, in priority order", () =
   assert.equal(registry.pick(new Set(), "codex")?.id, "codex-a");
 });
 
-test("move only swaps logins of the same type", () => {
+test("move swaps with the immediate neighbour, so types can interleave", () => {
   const dir = tmp();
   const store = storeIn(dir);
   store.add({ type: "codex", name: "Codex A", configDir: path.join(dir, "xa") });
@@ -405,17 +405,22 @@ test("move only swaps logins of the same type", () => {
     store.list().map((e) => e.id),
     [DEFAULT_PROVIDER_ID, "codex-a", "claude-b"],
   );
+  // Past its Codex neighbour: priority is one global order, not scoped to a type.
   store.move("claude-b", "up");
   assert.deepEqual(
     store.list().map((e) => e.id),
-    ["claude-b", "codex-a", DEFAULT_PROVIDER_ID],
+    [DEFAULT_PROVIDER_ID, "claude-b", "codex-a"],
   );
-  // The only Codex login has no Codex neighbour to swap with.
-  store.move("codex-a", "up");
-  store.move("codex-a", "down");
+  store.move("claude-b", "up");
   assert.deepEqual(
     store.list().map((e) => e.id),
-    ["claude-b", "codex-a", DEFAULT_PROVIDER_ID],
+    ["claude-b", DEFAULT_PROVIDER_ID, "codex-a"],
+  );
+  // Clamped at the front.
+  store.move("claude-b", "up");
+  assert.deepEqual(
+    store.list().map((e) => e.id),
+    ["claude-b", DEFAULT_PROVIDER_ID, "codex-a"],
   );
 });
 

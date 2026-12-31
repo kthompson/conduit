@@ -16,6 +16,8 @@ interface Script {
   holds?: boolean;
   /** Every login is spent, so the provider asks to go last. */
   unavailable?: boolean;
+  /** These specific logins fail with a rate limit; others of this type succeed. */
+  failLogins?: ReadonlySet<string>;
 }
 
 /** A provider that lists `models`, and answers with its name and the model id it was given. */
@@ -29,7 +31,15 @@ function fake(name: ProviderName, models: ModelEntry[], script: Script = {}) {
     continues: () => script.holds === true,
     unavailable: () => script.unavailable === true,
     async *turn(input) {
-      calls.push(input.upstreamModel);
+      calls.push(`${input.loginId ?? name}:${input.upstreamModel}`);
+      if (script.failLogins?.has(input.loginId ?? "")) {
+        yield {
+          type: "error",
+          message: `${input.loginId} is rate limited`,
+          failure: { kind: "rate_limit" },
+        };
+        return;
+      }
       if (script.error) {
         yield { type: "error", message: script.error.message, failure: script.error.failure };
         return;
@@ -275,6 +285,43 @@ test("a conversation live on a later provider goes back to it first", async () =
   assert.equal(text(await run(router, "claude-sonnet-5-5")), "copilot:claude-sonnet-5.5");
   assert.equal(claude.calls.length, 0);
   assert.equal(copilot.calls.length, 1);
+});
+
+test("with a registry, logins of different types interleave in one global order", async () => {
+  // Claude - Work, Copilot, Claude - Personal: exactly the arrangement issue #24 asked for,
+  // which grouping by provider type (the chain alone) can never produce.
+  const claude = fake(
+    "claude",
+    [entry("claude-sonnet-5-5", { displayName: "Sonnet 5.5", contextWindow: 1_000_000 })],
+    { failLogins: new Set(["claude-work"]) },
+  );
+  const copilot = fake("copilot", [entry("claude-sonnet-5.5", { contextWindow: 1_000_000 })]);
+  // A minimal stand-in: router.candidates() only ever reads registry.store.list().
+  const logins = [
+    { id: "claude-work", type: "claude", enabled: true },
+    { id: "copilot", type: "copilot", enabled: true },
+    { id: "claude-personal", type: "claude", enabled: true },
+  ];
+  const registry = {
+    store: { list: () => logins },
+  } as unknown as ConstructorParameters<typeof ModelRouter>[3];
+  const router = new ModelRouter(
+    { claude: claude.provider, copilot: copilot.provider },
+    new RouteStore(),
+    "claude",
+    registry,
+  );
+  const candidates = await router.candidates("claude-sonnet-5-5");
+  assert.deepEqual(
+    candidates.map((c) => c.loginId),
+    ["claude-work", "copilot", "claude-personal"],
+  );
+  // claude-work fails, so it tries Copilot next - not claude-personal, even though
+  // claude-personal is the same type as the one that just failed.
+  const events = await run(router, "claude-sonnet-5-5");
+  assert.equal(text(events), "copilot:claude-sonnet-5.5");
+  assert.deepEqual(claude.calls, ["claude-work:claude-sonnet-5-5"]);
+  assert.deepEqual(copilot.calls, ["copilot:claude-sonnet-5.5"]);
 });
 
 test("a provider that cannot list its models does not hide the others", async () => {

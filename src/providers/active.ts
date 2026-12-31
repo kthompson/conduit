@@ -19,9 +19,10 @@ export function agentProviders(config: Config, registry: ProviderRegistry) {
 
 /** The providers and model router a one-shot command talks to. Codex, Copilot and OpenAI-compatible servers list models only once a login is added. */
 export function activeProviders(config: Config) {
-  const providers = agentProviders(config, new ProviderRegistry(new ProviderStore(), config));
+  const registry = new ProviderRegistry(new ProviderStore(), config);
+  const providers = agentProviders(config, registry);
   return {
     providers: Object.values(providers),
-    router: persistedRouter(providers, config.defaultProvider),
+    router: persistedRouter(providers, config.defaultProvider, registry),
   };
 }
