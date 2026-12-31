@@ -1,6 +1,7 @@
 import { Trace, type TraceRecord } from "../../capture/recorder.ts";
 import type { CodexConfig } from "../../config.ts";
 import { log } from "../../log.ts";
+import { lookupModelsDev } from "../../routing/modelsDev.ts";
 import { ConversationProvider, type NewSessionArgs } from "../conversationProvider.ts";
 import type { ProviderRegistry } from "../registry.ts";
 import type { ModelEntry, ProviderSettings } from "../types.ts";
@@ -46,7 +47,9 @@ export class CodexProvider extends ConversationProvider<CodexSession> {
         displayName: m.displayName,
         supportedEfforts: m.supportedReasoningEfforts.map((e) => e.reasoningEffort),
       };
-      const contextWindow = this.contextWindows.get(m.model);
+      // A live turn's learned window takes precedence; before one happens, fall back to models.dev.
+      const contextWindow =
+        this.contextWindows.get(m.model) ?? lookupModelsDev(m.model)?.contextWindow;
       if (contextWindow !== undefined) entry.contextWindow = contextWindow;
       out.push(entry);
     }

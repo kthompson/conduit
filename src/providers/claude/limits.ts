@@ -1,3 +1,5 @@
+import { lookupModelsDev } from "../../routing/modelsDev.ts";
+
 export interface ModelLimits {
   contextWindow: number;
   maxOutputTokens: number;
@@ -31,10 +33,22 @@ const KNOWN: Record<string, ModelLimits> = {
   "claude-haiku-4-5-20251001": { contextWindow: 200 * K, maxOutputTokens: 32 * K },
 };
 
-/** Known limits for a full model id. A `[1m]` suffix lifts the window to 1M, as in Claude Code. */
+/** `entry`'s limits, only when models.dev reports both of them. */
+function fromModelsDev(key: string): ModelLimits | undefined {
+  const entry = lookupModelsDev(key);
+  return entry?.contextWindow !== undefined && entry.maxOutputTokens !== undefined
+    ? { contextWindow: entry.contextWindow, maxOutputTokens: entry.maxOutputTokens }
+    : undefined;
+}
+
+/**
+ * Known limits for a full model id: models.dev's numbers when it has them, else the guessed
+ * table above. A `[1m]` suffix lifts the window to 1M, as in Claude Code.
+ */
 export function knownLimits(model: string): ModelLimits | undefined {
   const oneMillion = model.endsWith("[1m]");
-  const base = KNOWN[oneMillion ? model.slice(0, -"[1m]".length) : model];
+  const key = oneMillion ? model.slice(0, -"[1m]".length) : model;
+  const base = fromModelsDev(key) ?? KNOWN[key];
   if (!base) return undefined;
   return oneMillion ? { ...base, contextWindow: Math.max(base.contextWindow, 1 * M) } : base;
 }

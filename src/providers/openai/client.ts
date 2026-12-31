@@ -5,6 +5,7 @@ import type {
   FinishReason,
   Usage,
 } from "../../openai/types.ts";
+import { lookupModelsDev } from "../../routing/modelsDev.ts";
 import { classifyFailure } from "../failure.ts";
 import type { ModelEntry, TurnEvent } from "../types.ts";
 
@@ -49,19 +50,26 @@ export function parseModel(raw: unknown): ModelEntry | undefined {
   };
   const name = typeof m.display_name === "string" ? m.display_name : m.name;
   if (typeof name === "string" && name.length > 0 && name !== m.id) entry.displayName = name;
-  const contextWindow = positive(
-    m.context_window,
-    m.context_length,
-    m.max_model_len,
-    top?.context_length,
-    meta?.n_ctx_train,
-  );
+  // A server that does not state its own limits (many minimal OpenAI-compatible APIs don't) falls
+  // back to what models.dev knows about a model of this id.
+  const fallback = lookupModelsDev(m.id);
+  const contextWindow =
+    positive(
+      m.context_window,
+      m.context_length,
+      m.max_model_len,
+      top?.context_length,
+      meta?.n_ctx_train,
+    ) ?? fallback?.contextWindow;
   if (contextWindow !== undefined) entry.contextWindow = contextWindow;
-  const maxOutput = positive(m.max_output_tokens, top?.max_completion_tokens);
+  const maxOutput =
+    positive(m.max_output_tokens, top?.max_completion_tokens) ?? fallback?.maxOutputTokens;
   if (maxOutput !== undefined) entry.maxOutputTokens = maxOutput;
   const efforts = m.supported_reasoning_efforts;
   if (Array.isArray(efforts) && efforts.every((e) => typeof e === "string")) {
     entry.supportedEfforts = efforts;
+  } else if (fallback?.reasoningEfforts) {
+    entry.supportedEfforts = fallback.reasoningEfforts;
   }
   return entry;
 }
