@@ -1,29 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { modelBrand, PRODUCT, SvgBrandIcon } from "#app/components/brand-icon.tsx";
-
-interface FlowRequest {
-  id: string;
-  session: string;
-  model: string;
-  provider: string | undefined;
-  failedOver: string[];
-  state: "pending" | "streaming" | "done" | "error";
-  startedAt: number;
-  endedAt: number | undefined;
-}
+import {
+  EXIT_MS,
+  useSessionsWithExit,
+  type FlowRequest,
+} from "#app/utils/use-sessions-with-exit.ts";
 
 interface Flow {
   providers: string[];
   /** The label to show for each provider node, following the provider list's naming rules. */
   labels: Record<string, string>;
   requests: FlowRequest[];
-}
-
-interface Session {
-  id: string;
-  model: string;
-  requests: FlowRequest[];
-  active: boolean;
 }
 
 const POLL_MS = 1000;
@@ -35,9 +22,6 @@ const NODE_H = 34;
 const LEFT_W = 230;
 const RIGHT_W = 190;
 const PAD = 16;
-/** More sessions than this and the diagram outgrows the page; the oldest fall off. */
-const MAX_SESSIONS = 10;
-
 const color = {
   pending: "var(--muted-foreground)",
   streaming: "var(--primary)",
@@ -175,30 +159,13 @@ function EmptyState({ x, centerY, maxWidth }: { x: number; centerY: number; maxW
   );
 }
 
-function groupSessions(requests: FlowRequest[]): Session[] {
-  const sessions = new Map<string, Session>();
-  for (const r of requests) {
-    const s = sessions.get(r.session) ?? {
-      id: r.session,
-      model: r.model,
-      requests: [],
-      active: false,
-    };
-    s.requests.push(r);
-    s.model = r.model;
-    s.active ||= r.endedAt === undefined;
-    sessions.set(r.session, s);
-  }
-  return [...sessions.values()].slice(-MAX_SESSIONS);
-}
-
 /** Sessions on the left; the requests they send travel along curves to the provider on the right. */
 export function RequestFlow() {
   const flow = useFlow();
+  const sessions = useSessionsWithExit(flow?.requests ?? []);
   if (!flow) return <div className="h-40 animate-pulse rounded-xl border bg-card" />;
 
   const { providers } = flow;
-  const sessions = groupSessions(flow.requests);
   const rows = Math.max(sessions.length, providers.length, 1);
   const height = PAD * 2 + rows * ROW;
   const rightX = WIDTH - RIGHT_W - PAD;
@@ -258,7 +225,10 @@ export function RequestFlow() {
           // One line per provider this session has used; its requests ride along it.
           const used = [...new Set(s.requests.flatMap((r) => (r.provider ? [r.provider] : [])))];
           return (
-            <g key={s.id}>
+            <g
+              key={s.id}
+              style={{ opacity: s.leaving ? 0 : 1, transition: `opacity ${EXIT_MS}ms ease` }}
+            >
               {used.map((name) => {
                 const to = { x: rightX, y: providerY(name) };
                 const busy = s.requests.some((r) => r.provider === name && r.endedAt === undefined);
@@ -313,7 +283,7 @@ export function RequestFlow() {
             </g>
           );
         })}
-        {sessions.length === 0 ? (
+        {sessions.length === 0 && providers.length === 0 ? (
           // Keep the empty-state message clear of the provider column on the right.
           <EmptyState x={leftX + 8} centerY={height / 2 + 4} maxWidth={rightX - leftX - 24} />
         ) : null}
