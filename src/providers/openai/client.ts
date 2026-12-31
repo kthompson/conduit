@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { z } from "zod";
 import type {
   ChatCompletionRequest,
   ChatMessage,
@@ -31,46 +32,52 @@ function record(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-function positive(...values: unknown[]): number | undefined {
-  return values.find((v): v is number => typeof v === "number" && Number.isFinite(v) && v > 0);
-}
+const lenient = <T extends z.ZodType>(schema: T) => schema.optional().catch(undefined);
+const positiveNumber = lenient(z.number().positive());
+
+const modelSchema = z.object({
+  id: z.string().min(1),
+  owned_by: lenient(z.string().min(1)),
+  display_name: lenient(z.string()),
+  name: lenient(z.string()),
+  context_window: positiveNumber,
+  context_length: positiveNumber,
+  max_model_len: positiveNumber,
+  max_output_tokens: positiveNumber,
+  top_provider: lenient(
+    z.object({ context_length: positiveNumber, max_completion_tokens: positiveNumber }),
+  ),
+  meta: lenient(z.object({ n_ctx_train: positiveNumber })),
+  supported_reasoning_efforts: lenient(z.array(z.string())),
+});
 
 /**
  * One `/models` entry, reading the limits the common servers report: OpenAI's own fields, vLLM's
  * `max_model_len`, OpenRouter's `context_length` and `top_provider`, llama.cpp's `meta.n_ctx_train`.
  */
 export function parseModel(raw: unknown): ModelEntry | undefined {
-  const m = record(raw);
-  if (typeof m?.id !== "string" || m.id.length === 0) return undefined;
-  const top = record(m.top_provider);
-  const meta = record(m.meta);
-  const entry: ModelEntry = {
-    id: m.id,
-    ownedBy: typeof m.owned_by === "string" && m.owned_by.length > 0 ? m.owned_by : "openai",
-  };
-  const name = typeof m.display_name === "string" ? m.display_name : m.name;
-  if (typeof name === "string" && name.length > 0 && name !== m.id) entry.displayName = name;
+  const parsed = modelSchema.safeParse(raw);
+  if (!parsed.success) return undefined;
+  const m = parsed.data;
+  const entry: ModelEntry = { id: m.id, ownedBy: m.owned_by ?? "openai" };
+  const name = m.display_name ?? m.name;
+  if (name && name !== m.id) entry.displayName = name;
   // A server that does not state its own limits (many minimal OpenAI-compatible APIs don't) falls
   // back to what models.dev knows about a model of this id.
   const fallback = lookupModelsDev(m.id);
   const contextWindow =
-    positive(
-      m.context_window,
-      m.context_length,
-      m.max_model_len,
-      top?.context_length,
-      meta?.n_ctx_train,
-    ) ?? fallback?.contextWindow;
+    m.context_window ??
+    m.context_length ??
+    m.max_model_len ??
+    m.top_provider?.context_length ??
+    m.meta?.n_ctx_train ??
+    fallback?.contextWindow;
   if (contextWindow !== undefined) entry.contextWindow = contextWindow;
   const maxOutput =
-    positive(m.max_output_tokens, top?.max_completion_tokens) ?? fallback?.maxOutputTokens;
+    m.max_output_tokens ?? m.top_provider?.max_completion_tokens ?? fallback?.maxOutputTokens;
   if (maxOutput !== undefined) entry.maxOutputTokens = maxOutput;
-  const efforts = m.supported_reasoning_efforts;
-  if (Array.isArray(efforts) && efforts.every((e) => typeof e === "string")) {
-    entry.supportedEfforts = efforts;
-  } else if (fallback?.reasoningEfforts) {
-    entry.supportedEfforts = fallback.reasoningEfforts;
-  }
+  const efforts = m.supported_reasoning_efforts ?? fallback?.reasoningEfforts;
+  if (efforts) entry.supportedEfforts = efforts;
   if (fallback?.supportsImageInput !== undefined) {
     entry.supportsImageInput = fallback.supportsImageInput;
   }
