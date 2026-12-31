@@ -3,7 +3,7 @@ import { conduitContext } from "#app/context.ts";
 import { providerTypeLabel } from "#app/utils/provider-label.ts";
 
 /** A provider that has not served a request for this long is left off the diagram. */
-const IDLE_MS = 30_000;
+const IDLE_MS = 15_000;
 
 /** Requests in flight or just finished, polled by the home page's flow diagram. */
 export function loader({ context }: Route.LoaderArgs) {
