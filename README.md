@@ -22,8 +22,8 @@ every tool call goes back to the harness as an ordinary `tool_calls` response fo
   key is stripped from the environment so usage goes to your plan.
 - **Three providers, one endpoint.** Claude (Claude Code), Codex (`codex app-server`) and GitHub
   Copilot (the Copilot SDK). `/v1/models` lists all of them. A model several providers serve is
-  listed once and fails over down an editable chain of them. They share the same session
-  handling, failover between logins and usage tracking.
+  listed once and fails over down a chain of them. They share the same session handling,
+  failover between logins and usage tracking.
 - **Any OpenAI-compatible server.** Add Ollama, LM Studio, vLLM, llama.cpp, OpenRouter or any
   other server that speaks Chat Completions by base URL and API key. Its models merge with the
   same models from the other providers and fail over like them.
@@ -137,8 +137,8 @@ node src/cli.ts serve         # UI at http://127.0.0.1:4100/ui/
 
 The UI lists each provider with its account, plan usage (5-hour and weekly windows, resets,
 extra usage), and this session's request and token counts. You can reorder, enable or
-disable, verify and remove providers, and add more. The Models page edits which providers serve each
-model and in what order. Adding one takes a type, a name and a
+disable, verify and remove providers, and add more. The Models page shows which providers serve
+each model, hides models you don't want, and holds aliases. Adding one takes a type, a name and a
 config directory (default `~/.config/conduit/accounts/<name>`); conduit creates it and shows
 the `CLAUDE_CONFIG_DIR=… claude /login`, `CODEX_HOME=… codex login` or
 `COPILOT_HOME=… copilot login` command to run, then **Verify login** checks it.
@@ -177,9 +177,9 @@ conduit treats each model as one thing served by a chain of providers.
   `claude-sonnet-5.5` are the same model. A request may use any spelling. `/v1/models` lists the
   model once, under the id its first provider gives it by default. For names that do not match,
   add an alias on the Models page.
-- **A chain per model.** Until you change it, a model tries its own provider first (Claude Code for
-  `claude-*`, Codex for `gpt-*`, `o<N>` and `codex*`) and then the rest: Copilot, then
-  OpenAI-compatible servers. A model only one provider lists has a chain of one.
+- **A chain per model.** A model tries its own provider first (Claude Code for `claude-*`, Codex
+  for `gpt-*`, `o<N>` and `codex*`) and then the rest: Copilot, then OpenAI-compatible servers. A
+  model only one provider lists has a chain of one.
 - **Failover.** A request goes to the first provider in the chain. If it answers with an error
   before anything has streamed (rate limited, logged out, no login, cannot start) the next
   provider takes over with its own spelling of the model. If every provider fails, the error
@@ -189,9 +189,11 @@ conduit treats each model as one thing served by a chain of providers.
   100%, rate limited or logged out) is tried only after the others in the chain have failed.
 - **Conversations stay put.** A conversation already running on one provider, including one waiting
   for tool results, continues there whatever the chain says.
-- **Models page.** `/ui/models` shows every model with its chain: reorder it, drop a provider, add
-  one back, or reset to the default. It also holds the aliases. Both are saved in
-  `~/.local/state/conduit/models.json` and apply to the next request.
+- **Models page.** `/ui/models` shows every model with the providers that serve it, in the order a
+  request tries them. It also holds the aliases and which models are hidden, saved in
+  `~/.local/state/conduit/models.json` and applied to the next request. Provider order within a
+  type comes from the Providers page's priority order; see
+  [Providers and the web UI](#providers-and-the-web-ui).
 - Ids nobody lists, such as the aliases `opus` or `sonnet`, go to the provider that claims them,
   else to `default_provider`. A request's effort default and the thinking format come from the
   first provider in the chain; an effort the provider that ends up serving does not support is dropped.

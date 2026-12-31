@@ -1,10 +1,8 @@
-import { ArrowDown, ArrowUp, Eye, EyeOff, Plus, RotateCcw, Trash2, X } from "lucide-react";
+import { Eye, EyeOff, Trash2 } from "lucide-react";
 import { data, Form } from "react-router";
 import { z } from "zod";
-import type { ProviderName } from "../../../src/config.ts";
 import type { Route } from "./+types/models.ts";
-import { BrandIcon, PRODUCT } from "#app/components/brand-icon.tsx";
-import { Badge } from "#app/components/ui/badge.tsx";
+import { BrandIcon } from "#app/components/brand-icon.tsx";
 import { Button } from "#app/components/ui/button.tsx";
 import {
   Card,
@@ -34,21 +32,15 @@ export async function loader({ context }: Route.LoaderArgs) {
         key: m.key,
         id: m.id,
         displayName: m.displayName,
-        custom: m.custom,
         ignored: router.routes.isIgnored(m.key),
-        chain: m.chain,
-        spare: m.served.map((s) => s.name).filter((n) => !m.chain.includes(n)),
+        // The providers that serve this model, in the order a request tries them.
+        providers: m.chain,
       })),
     aliases: Object.entries(router.routes.aliases()).map(([alias, target]) => ({ alias, target })),
   };
 }
 
 const schema = z.discriminatedUnion("intent", [
-  z.object({
-    intent: z.literal("chain"),
-    key: z.string().min(1),
-    act: z.string().regex(/^(?:(?:up|down|remove|add):(?:claude|codex|copilot|openai)|reset)$/),
-  }),
   z.object({
     intent: z.literal("model-visibility"),
     key: z.string().min(1),
@@ -58,29 +50,13 @@ const schema = z.discriminatedUnion("intent", [
   z.object({ intent: z.literal("alias-remove"), alias: z.string().min(1) }),
 ]);
 
-/** The chain after one button press, or undefined to go back to the default. */
-function edited(chain: ProviderName[], act: string): ProviderName[] | undefined {
-  if (act === "reset") return undefined;
-  const [verb, name] = act.split(":") as [string, ProviderName];
-  const next = [...chain];
-  const at = next.indexOf(name);
-  if (verb === "up" && at > 0) next.splice(at - 1, 2, name, next[at - 1] as ProviderName);
-  if (verb === "down" && at >= 0 && at < next.length - 1) {
-    next.splice(at, 2, next[at + 1] as ProviderName, name);
-  }
-  if (verb === "remove" && at >= 0) next.splice(at, 1);
-  if (verb === "add" && at === -1) next.push(name);
-  return next;
-}
-
 export async function action({ request, context }: Route.ActionArgs) {
   const { router } = context.get(conduitContext);
   const parsed = schema.safeParse(Object.fromEntries(await request.formData()));
   if (!parsed.success) throw data("Invalid request", { status: 400 });
   const form = parsed.data;
-  let model: Awaited<ReturnType<typeof router.catalog>>[number] | undefined;
-  if (form.intent === "chain" || form.intent === "model-visibility") {
-    model = (await router.catalog()).find((m) => m.key === form.key);
+  if (form.intent === "model-visibility") {
+    const model = (await router.catalog()).find((m) => m.key === form.key);
     if (!model) throw data("No such model", { status: 404 });
   }
   try {
@@ -99,10 +75,6 @@ export async function action({ request, context }: Route.ActionArgs) {
       router.routes.removeAlias(form.alias);
       return await redirectWithToast("/models", { type: "info", title: `Removed ${form.alias}` });
     }
-    const chain = edited(model?.chain ?? [], form.act);
-    if (chain === undefined) router.routes.clearChain(form.key);
-    else router.routes.setChain(form.key, chain);
-    return null;
   } catch (error) {
     return redirectWithToast("/models", {
       type: "error",
@@ -141,101 +113,34 @@ export default function Models({ loaderData }: Route.ComponentProps) {
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="font-mono text-sm">{m.id}</span>
-                      {m.custom ? <Badge variant="secondary">Custom order</Badge> : null}
                     </div>
                     {m.displayName ? (
                       <div className="text-xs text-muted-foreground">{m.displayName}</div>
                     ) : null}
                   </div>
-                  <Form method="post" className="flex flex-wrap items-center gap-2">
-                    <input type="hidden" name="intent" value="chain" />
-                    <input type="hidden" name="key" value={m.key} />
-                    <ol className="flex flex-wrap items-center gap-1.5">
-                      {m.chain.map((name, i) => (
-                        <li
+                  <div className="flex items-center gap-3">
+                    <div
+                      className="flex items-center gap-1.5"
+                      title={`Served by ${m.providers.join(", ")}`}
+                    >
+                      {m.providers.map((name) => (
+                        <BrandIcon
                           key={name}
-                          className="flex items-center gap-0.5 rounded-md border py-0.5 pr-0.5 pl-2"
-                        >
-                          <span className="text-xs text-muted-foreground tabular-nums">
-                            {i + 1}
-                          </span>
-                          <BrandIcon name={name} className="size-4" />
-                          <span className="px-1 text-sm">{PRODUCT[name] ?? name}</span>
-                          <Button
-                            type="submit"
-                            name="act"
-                            value={`up:${name}`}
-                            variant="ghost"
-                            size="icon-sm"
-                            className="size-6"
-                            disabled={i === 0}
-                            aria-label={`Try ${PRODUCT[name] ?? name} earlier for ${m.id}`}
-                          >
-                            <ArrowUp />
-                          </Button>
-                          <Button
-                            type="submit"
-                            name="act"
-                            value={`down:${name}`}
-                            variant="ghost"
-                            size="icon-sm"
-                            className="size-6"
-                            disabled={i === m.chain.length - 1}
-                            aria-label={`Try ${PRODUCT[name] ?? name} later for ${m.id}`}
-                          >
-                            <ArrowDown />
-                          </Button>
-                          <Button
-                            type="submit"
-                            name="act"
-                            value={`remove:${name}`}
-                            variant="ghost"
-                            size="icon-sm"
-                            className="size-6"
-                            disabled={m.chain.length === 1}
-                            aria-label={`Stop using ${PRODUCT[name] ?? name} for ${m.id}`}
-                          >
-                            <X />
-                          </Button>
-                        </li>
+                          name={name}
+                          className="size-4 text-muted-foreground"
+                        />
                       ))}
-                    </ol>
-                    {m.spare.map((name) => (
-                      <Button
-                        key={name}
-                        type="submit"
-                        name="act"
-                        value={`add:${name}`}
-                        variant="outline"
-                        size="sm"
-                      >
-                        <Plus />
-                        {PRODUCT[name] ?? name}
+                    </div>
+                    <Form method="post">
+                      <input type="hidden" name="intent" value="model-visibility" />
+                      <input type="hidden" name="key" value={m.key} />
+                      <input type="hidden" name="ignored" value="true" />
+                      <Button type="submit" variant="ghost" size="sm" aria-label={`Hide ${m.id}`}>
+                        <EyeOff />
+                        Hide
                       </Button>
-                    ))}
-                    {m.custom ? (
-                      <Button
-                        type="submit"
-                        name="act"
-                        value="reset"
-                        variant="ghost"
-                        size="sm"
-                        title="Back to the default order"
-                      >
-                        <RotateCcw />
-                        Reset
-                      </Button>
-                    ) : null}
-                  </Form>
-                  <Form method="post">
-                    <input type="hidden" name="intent" value="model-visibility" />
-                    <input type="hidden" name="key" value={m.key} />
-                    <input type="hidden" name="ignored" value="true" />
-                    <Button type="submit" variant="ghost" size="sm" aria-label={`Hide ${m.id}`}>
-                      <EyeOff />
-                      Hide
-                    </Button>
-                  </Form>
+                    </Form>
+                  </div>
                 </li>
               ))}
             </ul>
