@@ -83,6 +83,56 @@ export async function action({ request, context }: Route.ActionArgs) {
     });
   }
 }
+function ModelRow({
+  model,
+  ignored,
+}: {
+  model: {
+    key: string;
+    id: string;
+    displayName?: string | null;
+    providers: readonly string[];
+  };
+  ignored: boolean;
+}) {
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-3 py-3">
+      <div className="min-w-0">
+        <span className="font-mono text-sm">{model.id}</span>
+        {model.displayName ? (
+          <div className="text-xs text-muted-foreground">{model.displayName}</div>
+        ) : null}
+      </div>
+      <div className="flex items-center gap-3">
+        <div
+          className="flex items-center gap-1.5"
+          title={`Served by ${model.providers.join(", ")}`}
+        >
+          {model.providers.map((name) => (
+            <BrandIcon key={name} name={name} className="size-4 text-muted-foreground" />
+          ))}
+        </div>
+        <Form method="post">
+          <input type="hidden" name="intent" value="model-visibility" />
+          <input type="hidden" name="key" value={model.key} />
+          <input type="hidden" name="ignored" value={ignored ? "false" : "true"} />
+          {ignored ? (
+            <Button type="submit" variant="outline" size="sm">
+              <Eye />
+              Unhide
+            </Button>
+          ) : (
+            <Button type="submit" variant="ghost" size="sm" aria-label={`Hide ${model.id}`}>
+              <EyeOff />
+              Hide
+            </Button>
+          )}
+        </Form>
+      </div>
+    </li>
+  );
+}
+
 export default function Models({ loaderData }: Route.ComponentProps) {
   const { models, aliases } = loaderData;
   const visibleModels = models.filter((m) => !m.ignored);
@@ -109,39 +159,7 @@ export default function Models({ loaderData }: Route.ComponentProps) {
           ) : (
             <ul className="divide-y">
               {visibleModels.map((m) => (
-                <li key={m.key} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-sm">{m.id}</span>
-                    </div>
-                    {m.displayName ? (
-                      <div className="text-xs text-muted-foreground">{m.displayName}</div>
-                    ) : null}
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <div
-                      className="flex items-center gap-1.5"
-                      title={`Served by ${m.providers.join(", ")}`}
-                    >
-                      {m.providers.map((name) => (
-                        <BrandIcon
-                          key={name}
-                          name={name}
-                          className="size-4 text-muted-foreground"
-                        />
-                      ))}
-                    </div>
-                    <Form method="post">
-                      <input type="hidden" name="intent" value="model-visibility" />
-                      <input type="hidden" name="key" value={m.key} />
-                      <input type="hidden" name="ignored" value="true" />
-                      <Button type="submit" variant="ghost" size="sm" aria-label={`Hide ${m.id}`}>
-                        <EyeOff />
-                        Hide
-                      </Button>
-                    </Form>
-                  </div>
-                </li>
+                <ModelRow key={m.key} model={m} ignored={false} />
               ))}
             </ul>
           )}
@@ -150,23 +168,7 @@ export default function Models({ loaderData }: Route.ComponentProps) {
               <h2 className="mb-2 text-sm font-medium">Hidden models</h2>
               <ul className="divide-y">
                 {ignoredModels.map((m) => (
-                  <li key={m.key} className="flex items-center justify-between gap-3 py-3">
-                    <div className="min-w-0">
-                      <span className="font-mono text-sm">{m.id}</span>
-                      {m.displayName ? (
-                        <div className="text-xs text-muted-foreground">{m.displayName}</div>
-                      ) : null}
-                    </div>
-                    <Form method="post">
-                      <input type="hidden" name="intent" value="model-visibility" />
-                      <input type="hidden" name="key" value={m.key} />
-                      <input type="hidden" name="ignored" value="false" />
-                      <Button type="submit" variant="outline" size="sm">
-                        <Eye />
-                        Unhide
-                      </Button>
-                    </Form>
-                  </li>
+                  <ModelRow key={m.key} model={m} ignored={true} />
                 ))}
               </ul>
             </div>
