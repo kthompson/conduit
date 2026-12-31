@@ -56,6 +56,7 @@ export class CopilotProvider extends ConversationProvider<CopilotSession> {
         entry.longContextWindow = m.longContextPromptTokens;
       }
       if (m.maxOutputTokens !== undefined) entry.maxOutputTokens = m.maxOutputTokens;
+      if (m.supportsImageInput !== undefined) entry.supportsImageInput = m.supportsImageInput;
       out.push(entry);
     }
     return out;

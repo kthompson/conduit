@@ -15,7 +15,7 @@ function makeDb() {
     CREATE TABLE provider_models (id TEXT PRIMARY KEY NOT NULL, provider_id TEXT NOT NULL, model_id TEXT NOT NULL,
     wire_model TEXT, display_name TEXT NOT NULL, max_prompt_tokens INTEGER, max_output_tokens INTEGER,
     wire_api_override TEXT, created_at TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '',
-    supported_reasoning_efforts TEXT, UNIQUE (provider_id, model_id));`);
+    supported_reasoning_efforts TEXT, supports_vision INTEGER NOT NULL DEFAULT 0 CHECK (supports_vision IN (0, 1)), UNIQUE (provider_id, model_id));`);
   db.close();
   return file;
 }
@@ -75,6 +75,28 @@ test("efforts are written by default and skipped when disabled", () => {
   assert.equal(read(), null);
   setupCopilot({ ...base, efforts: true });
   assert.equal(read(), '["low","high"]');
+});
+
+test("image input follows the model, and stays as registered when unknown", () => {
+  const dbPath = makeDb();
+  const base = { dbPath, baseUrl: "http://127.0.0.1:4100/v1", efforts: true, write: true };
+  const read = () => {
+    const db = new DatabaseSync(dbPath);
+    const r = db.prepare("SELECT supports_vision AS v FROM provider_models").get() as { v: number };
+    db.close();
+    return r.v;
+  };
+  setupCopilot({ ...base, models: [{ ...model, supportsImageInput: true }] });
+  assert.equal(read(), 1);
+  setupCopilot({ ...base, models: [model] });
+  assert.equal(read(), 1);
+  setupCopilot({ ...base, models: [{ ...model, supportsImageInput: false }] });
+  assert.equal(read(), 0);
+
+  const check = { dbPath, baseUrl: base.baseUrl, models: [{ ...model, supportsImageInput: true }] };
+  assert.match(checkCopilot(check).problems.join(), /m: image input is off, expected on/);
+  setupCopilot({ ...base, models: check.models });
+  assert.equal(checkCopilot(check).state, "ok");
 });
 
 test("checkCopilot reports missing, matching and drifted setups", () => {

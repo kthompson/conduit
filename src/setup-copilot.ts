@@ -3,6 +3,7 @@ import { copyFileSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { lookupModelsDev, primeModelsDevCatalog } from "./routing/modelsDev.ts";
 import type { ModelRouter } from "./routing/router.ts";
 
 export interface CopilotModel {
@@ -12,6 +13,8 @@ export interface CopilotModel {
   maxPromptTokens?: number | undefined;
   maxOutputTokens: number | undefined;
   efforts: string[] | undefined;
+  /** Whether the model takes image input; undefined when nothing knows, which leaves the registered flag alone. */
+  supportsImageInput?: boolean | undefined;
 }
 
 export interface SetupOptions {
@@ -38,6 +41,8 @@ export async function copilotModels(
   router: ModelRouter,
   options: { probe: boolean; onProbe?: (provider: string, model: string, ok: boolean) => void },
 ): Promise<CopilotModel[]> {
+  // The one-shot CLI has no server startup to prime the catalog, so wait for it here.
+  await primeModelsDevCatalog();
   const list = async (): Promise<CopilotModel[]> =>
     (await router.listModels()).map((m) => ({
       id: m.id,
@@ -46,6 +51,7 @@ export async function copilotModels(
       maxPromptTokens: m.maxPromptTokens,
       maxOutputTokens: m.maxOutputTokens,
       efforts: m.supportedEfforts,
+      supportsImageInput: m.supportsImageInput ?? lookupModelsDev(m.id)?.supportsImageInput,
     }));
   const models = await list();
   if (!options.probe) return models;
@@ -116,13 +122,14 @@ export function checkCopilot(opts: {
 
     const rows = db
       .prepare(
-        "SELECT model_id, max_prompt_tokens, max_output_tokens, supported_reasoning_efforts FROM provider_models WHERE provider_id = ?",
+        "SELECT model_id, max_prompt_tokens, max_output_tokens, supported_reasoning_efforts, supports_vision FROM provider_models WHERE provider_id = ?",
       )
       .all(provider.id) as Array<{
       model_id: string;
       max_prompt_tokens: number | null;
       max_output_tokens: number | null;
       supported_reasoning_efforts: string | null;
+      supports_vision: number;
     }>;
     const registered = new Map(rows.map((r) => [r.model_id, r]));
     const missing: string[] = [];
@@ -141,6 +148,14 @@ export function checkCopilot(opts: {
       if (m.maxOutputTokens !== undefined && row.max_output_tokens !== m.maxOutputTokens) {
         problems.push(
           `${m.id}: max output is ${row.max_output_tokens ?? "unset"}, expected ${m.maxOutputTokens}.`,
+        );
+      }
+      if (
+        m.supportsImageInput !== undefined &&
+        Boolean(row.supports_vision) !== m.supportsImageInput
+      ) {
+        problems.push(
+          `${m.id}: image input is ${row.supports_vision ? "on" : "off"}, expected ${m.supportsImageInput ? "on" : "off"}.`,
         );
       }
       const expected = copilotEfforts(m.efforts);
@@ -211,16 +226,17 @@ export function setupCopilot(opts: SetupOptions): string[] {
       const supported = opts.efforts ? copilotEfforts(m.efforts) : [];
       const efforts = supported.length > 0 ? JSON.stringify(supported) : null;
       lines.push(
-        `model ${m.id}: prompt=${prompt ?? "-"} output=${m.maxOutputTokens ?? "-"} efforts=${efforts ?? "(unchanged)"}`,
+        `model ${m.id}: prompt=${prompt ?? "-"} output=${m.maxOutputTokens ?? "-"} efforts=${efforts ?? "(unchanged)"} images=${m.supportsImageInput === undefined ? "(unchanged)" : m.supportsImageInput ? "yes" : "no"}`,
       );
       if (!opts.write) continue;
       db.prepare(
-        `INSERT INTO provider_models (id, provider_id, model_id, display_name, max_prompt_tokens, max_output_tokens, supported_reasoning_efforts)
-         VALUES (?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO provider_models (id, provider_id, model_id, display_name, max_prompt_tokens, max_output_tokens, supported_reasoning_efforts, supports_vision)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (provider_id, model_id) DO UPDATE SET
            max_prompt_tokens = excluded.max_prompt_tokens,
            max_output_tokens = excluded.max_output_tokens,
            supported_reasoning_efforts = COALESCE(excluded.supported_reasoning_efforts, supported_reasoning_efforts),
+           supports_vision = CASE WHEN ? THEN excluded.supports_vision ELSE supports_vision END,
            updated_at = ?`,
       ).run(
         randomUUID(),
@@ -230,6 +246,8 @@ export function setupCopilot(opts: SetupOptions): string[] {
         prompt,
         m.maxOutputTokens ?? null,
         efforts,
+        m.supportsImageInput ? 1 : 0,
+        m.supportsImageInput === undefined ? 0 : 1,
         now(),
       );
     }

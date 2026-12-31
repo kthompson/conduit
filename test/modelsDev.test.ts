@@ -59,6 +59,23 @@ test("also matches by the model part of canonical_model_id, for a server that li
   });
 });
 
+test("reads image input support from the model's input modalities", async () => {
+  await primeModelsDevCatalog(
+    fakeFetch({
+      vendor: {
+        models: {
+          seer: { id: "seer", modalities: { input: ["text", "image", "pdf"], output: ["text"] } },
+          blind: { id: "blind", modalities: { input: ["text"], output: ["text"] } },
+        },
+      },
+    }),
+    true,
+  );
+  assert.equal(lookupModelsDev("seer")?.supportsImageInput, true);
+  assert.equal(lookupModelsDev("blind")?.supportsImageInput, false);
+  assert.equal(parseModel({ id: "seer", owned_by: "vendor" })?.supportsImageInput, true);
+});
+
 test("skips a model with none of the limits conduit cares about", async () => {
   await primeModelsDevCatalog(fakeFetch({ vendor: { models: { bare: { id: "bare" } } } }), true);
   assert.equal(lookupModelsDev("bare"), undefined);

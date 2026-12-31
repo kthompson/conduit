@@ -179,6 +179,7 @@ test("models carry real limits; disabled ones and the auto router are left out",
         supportedEfforts: ["low", "high"],
         contextWindow: 400_000,
         maxOutputTokens: 64_000,
+        supportsImageInput: true,
       },
     ]);
     // It claims what its login lists, in any spelling, and nothing else.

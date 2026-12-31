@@ -4,11 +4,12 @@ import { canonicalId } from "./canonical.ts";
 const SOURCE_URL = "https://models.dev/api.json";
 const FETCH_TIMEOUT_MS = 10_000;
 
-/** What models.dev reports for one model: its context window, output limit and effort levels. */
+/** What models.dev reports for one model: its limits, effort levels and whether it takes images. */
 export interface ModelsDevLimits {
   contextWindow?: number;
   maxOutputTokens?: number;
   reasoningEfforts?: string[];
+  supportsImageInput?: boolean;
 }
 
 let index: Map<string, ModelsDevLimits> | undefined;
@@ -67,6 +68,10 @@ function buildIndex(raw: unknown): Map<string, ModelsDevLimits> {
       }
       const efforts = reasoningEfforts(model.reasoning_options);
       if (efforts) entry.reasoningEfforts = efforts;
+      const input = record(model.modalities)?.input;
+      if (Array.isArray(input) && input.every((m) => typeof m === "string")) {
+        entry.supportsImageInput = input.includes("image");
+      }
       if (Object.keys(entry).length === 0) continue;
       // The first provider to claim a spelling wins; later providers rarely disagree on a model's own limits.
       for (const key of keysFor(model)) if (!out.has(key)) out.set(key, entry);
