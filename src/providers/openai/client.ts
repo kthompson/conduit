@@ -71,6 +71,9 @@ export function parseModel(raw: unknown): ModelEntry | undefined {
   } else if (fallback?.reasoningEfforts) {
     entry.supportedEfforts = fallback.reasoningEfforts;
   }
+  if (fallback?.supportsImageInput !== undefined) {
+    entry.supportsImageInput = fallback.supportsImageInput;
+  }
   return entry;
 }
 

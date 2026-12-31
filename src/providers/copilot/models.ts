@@ -12,6 +12,7 @@ export interface CopilotModelInfo {
   longContextPromptTokens: number | undefined;
   maxOutputTokens: number | undefined;
   supportedEfforts: string[];
+  supportsImageInput: boolean | undefined;
 }
 
 /** The chat models this login can use. Copilot's "auto" router has no limits of its own and is left out. */
@@ -35,6 +36,7 @@ export async function listCopilotModels(runtime: CopilotRuntime): Promise<Copilo
         longContextPromptTokens: long,
         maxOutputTokens: m.capabilities.limits.max_output_tokens,
         supportedEfforts: m.supportedReasoningEfforts ?? [],
+        supportsImageInput: m.capabilities.supports?.vision,
       };
     });
 }

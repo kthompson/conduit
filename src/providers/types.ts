@@ -41,6 +41,8 @@ export interface ModelEntry {
   /** A limit on the prompt alone, when the provider states one rather than a total window. */
   maxPromptTokens?: number;
   maxOutputTokens?: number;
+  /** Whether the model accepts image input, when known. */
+  supportsImageInput?: boolean;
 }
 
 /** How a provider's output and defaults are presented to clients. */
