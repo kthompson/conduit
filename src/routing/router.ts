@@ -5,6 +5,7 @@ import type { ModelEntry, Provider, TurnEvent, TurnInput } from "../providers/ty
 import { conversationId } from "../providers/conversation.ts";
 import { ActivityTracker, type ActivityHandle } from "./activity.ts";
 import { defaultChain } from "./canonical.ts";
+import { primeModelsDevCatalog } from "./modelsDev.ts";
 import { defaultRoutesPath, RouteStore } from "./store.ts";
 
 const CATALOG_TTL_MS = 30_000;
@@ -367,5 +368,8 @@ function sizeLabel(tokens: number): string {
 
 /** The router a running server uses: chains and aliases persisted in `models.json`, shared with the web UI. */
 export function persistedRouter(providers: Providers, defaultProvider: ProviderName): ModelRouter {
+  // Fetched once per process and cached, not awaited: providers use whatever it knows by the
+  // time they need it, and fall back to their own guesses until then or if it fails.
+  void primeModelsDevCatalog();
   return new ModelRouter(providers, new RouteStore(defaultRoutesPath), defaultProvider);
 }
