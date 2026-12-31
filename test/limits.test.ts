@@ -11,7 +11,8 @@ function fakeFetch(body: unknown): typeof fetch {
       ok: true,
       status: 200,
       statusText: "OK",
-      json: () => Promise.resolve(body),
+      text: () => Promise.resolve(JSON.stringify(body)),
+      body: null,
     })) as unknown as typeof fetch;
 }
 

@@ -10,7 +10,8 @@ function fakeFetch(body: unknown, ok = true): typeof fetch {
       ok,
       status: ok ? 200 : 500,
       statusText: ok ? "OK" : "Internal Server Error",
-      json: () => Promise.resolve(body),
+      text: () => Promise.resolve(JSON.stringify(body)),
+      body: null,
     })) as unknown as typeof fetch;
 }
 
@@ -82,8 +83,19 @@ test("skips a model with none of the limits conduit cares about", async () => {
 });
 
 test("a failed fetch is swallowed; lookups just find nothing instead of throwing", async () => {
-  await assert.doesNotReject(primeModelsDevCatalog(fakeFetch({}, false), true));
+  await assert.doesNotReject(
+    primeModelsDevCatalog(fakeFetch({}, false), true, () => Promise.resolve(undefined)),
+  );
   assert.equal(lookupModelsDev("anything"), undefined);
+});
+
+test("a failed fetch falls back to the bundled snapshot", async () => {
+  await primeModelsDevCatalog(fakeFetch({}, false), true, () =>
+    Promise.resolve({
+      vendor: { models: { cached: { id: "cached", limit: { context: 8_000 } } } },
+    } as never),
+  );
+  assert.deepEqual(lookupModelsDev("cached"), { contextWindow: 8_000 });
 });
 
 test("a server that does not state its own limits falls back to models.dev's, once primed", async () => {
@@ -121,4 +133,21 @@ test("a server that does not state its own limits falls back to models.dev's, on
     id: "unknown-model",
     ownedBy: "vendor",
   });
+});
+
+test("a malformed model is skipped without discarding the rest of the live catalog", async () => {
+  await primeModelsDevCatalog(
+    fakeFetch({
+      vendor: {
+        models: {
+          broken: { id: "broken", reasoning_options: "nope", modalities: { input: "image" } },
+          nothing: null,
+          fine: { id: "fine", limit: { context: 4_000 } },
+        },
+      },
+    }),
+    true,
+    () => Promise.reject(new Error("the snapshot must not be needed")),
+  );
+  assert.deepEqual(lookupModelsDev("fine"), { contextWindow: 4_000 });
 });
